@@ -1,0 +1,121 @@
+.dock {
+  position: fixed;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  z-index: 12;
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.card {
+  position: relative;
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 122px;
+  padding: 8px 11px 7px;
+  background: rgba(17, 20, 28, 0.94);
+  border: 1px solid #2a3042;
+  color: #e6eaf2;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 100ms ease, border-color 120ms ease, background-color 120ms ease,
+    opacity 120ms ease;
+}
+
+.card:hover {
+  background: #202534;
+  transform: translateY(-2px);
+}
+
+.card:focus-visible {
+  outline: 2px solid #00f5d4;
+  outline-offset: 2px;
+}
+
+.cardSelected {
+  background: rgba(26, 32, 46, 0.98);
+  border-color: var(--accent, #00f5d4);
+  box-shadow: 0 0 16px rgba(0, 245, 212, 0.18);
+  transform: translateY(-3px);
+}
+
+.cardUnaffordable {
+  opacity: 0.48;
+}
+
+.accentBar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--accent, #00f5d4);
+}
+
+.topLine {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 8px;
+}
+
+.hotkey {
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-size: 10px;
+  font-weight: 700;
+  color: #8f9bb8;
+  border: 1px solid #2a3042;
+  padding: 0 5px;
+  line-height: 15px;
+}
+
+.tag {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--accent, #00f5d4);
+}
+
+.name {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #f3f6fc;
+  white-space: nowrap;
+}
+
+.cost {
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  font-weight: 700;
+  color: #e0a96d;
+}
+
+.costShort {
+  color: #ff3b30;
+}
+
+@media (max-width: 960px) {
+  .dock {
+    gap: 5px;
+    bottom: 10px;
+  }
+
+  .card {
+    min-width: 94px;
+    padding: 6px 8px;
+  }
+
+  .name {
+    font-size: 11px;
+  }
+}

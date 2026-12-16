@@ -4,13 +4,16 @@ import styles from './App.module.css';
 import { BoardRenderer, PALETTE, type HoveredTile } from './render/BoardRenderer';
 import { SimulationLoop } from './sim/core/loop';
 import { getMapById } from './sim/data/maps';
-import type { BoardStatus, SimSpeed } from './sim/state/types';
+import { TOWER_ORDER, type TowerTypeId } from './sim/data/towers';
+import type { BoardStatus, SimSpeed, TargetingMode, TowerEntity } from './sim/state/types';
 import {
   canCallWaveEarly,
   canTriggerTithe,
   computeEarlyCallBonusCash,
 } from './sim/systems/economy';
 import { Hud } from './ui/Hud';
+import { TowerDock } from './ui/TowerDock';
+import { TowerInspector } from './ui/TowerInspector';
 
 interface HudSnapshot {
   tick: number;
@@ -64,13 +67,23 @@ export function App() {
   if (!simRef.current) {
     simRef.current = new SimulationLoop(1337, 1);
   }
+  const rendererRef = useRef<BoardRenderer | null>(null);
 
   const [hud, setHud] = useState<HudSnapshot>(() => readSnapshot(simRef.current!));
   const [hoveredTile, setHoveredTile] = useState<HoveredTile | null>(null);
+  const [selectedBuildType, setSelectedBuildType] = useState<TowerTypeId | null>(null);
+  const [selectedTowerId, setSelectedTowerId] = useState<string | null>(null);
+  const [selectedTower, setSelectedTower] = useState<TowerEntity | null>(null);
+
+  const selectedBuildRef = useRef<TowerTypeId | null>(selectedBuildType);
+  selectedBuildRef.current = selectedBuildType;
+  const selectedTowerIdRef = useRef<string | null>(selectedTowerId);
+  selectedTowerIdRef.current = selectedTowerId;
 
   const syncHudFromSim = useCallback(() => {
-    if (!simRef.current) return;
-    const next = readSnapshot(simRef.current);
+    const sim = simRef.current;
+    if (!sim) return;
+    const next = readSnapshot(sim);
     setHud((prev) => {
       if (
         prev.tick === next.tick &&
@@ -93,13 +106,41 @@ export function App() {
       }
       return next;
     });
+
+    const activeId = selectedTowerIdRef.current;
+    if (activeId) {
+      const found = sim.getState().boards[0]!.towers.find((t) => t.id === activeId);
+      setSelectedTower(found ? { ...found } : null);
+      if (!found) {
+        setSelectedTowerId(null);
+      }
+    } else {
+      setSelectedTower((prev) => (prev === null ? prev : null));
+    }
+  }, []);
+
+  useEffect(() => {
+    rendererRef.current?.setBuildPreview(selectedBuildType);
+  }, [selectedBuildType]);
+
+  useEffect(() => {
+    rendererRef.current?.setSelectedTower(selectedTowerId);
+  }, [selectedTowerId]);
+
+  const handleSelectBuildType = useCallback((type: TowerTypeId | null) => {
+    setSelectedBuildType(type);
+    if (type !== null) {
+      setSelectedTowerId(null);
+      setSelectedTower(null);
+    }
   }, []);
 
   const handleTogglePause = useCallback(() => {
     const sim = simRef.current;
     if (!sim) return;
     sim.enqueueCommand({ type: 'TOGGLE_PAUSE' });
-    sim.flushCommands();
+    const events = sim.flushCommands();
+    rendererRef.current?.ingestEvents(events);
     syncHudFromSim();
   }, [syncHudFromSim]);
 
@@ -107,7 +148,8 @@ export function App() {
     const sim = simRef.current;
     if (!sim) return;
     sim.enqueueCommand({ type: 'TOGGLE_SPEED' });
-    sim.flushCommands();
+    const events = sim.flushCommands();
+    rendererRef.current?.ingestEvents(events);
     syncHudFromSim();
   }, [syncHudFromSim]);
 
@@ -115,7 +157,8 @@ export function App() {
     const sim = simRef.current;
     if (!sim) return;
     sim.enqueueCommand({ type: 'TRIGGER_TITHE' });
-    sim.flushCommands();
+    const events = sim.flushCommands();
+    rendererRef.current?.ingestEvents(events);
     syncHudFromSim();
   }, [syncHudFromSim]);
 
@@ -123,21 +166,50 @@ export function App() {
     const sim = simRef.current;
     if (!sim) return;
     sim.enqueueCommand({ type: 'CALL_WAVE_EARLY' });
-    sim.flushCommands();
+    const events = sim.flushCommands();
+    rendererRef.current?.ingestEvents(events);
     syncHudFromSim();
   }, [syncHudFromSim]);
+
+  const handleSetTargeting = useCallback(
+    (towerId: string, targeting: TargetingMode) => {
+      const sim = simRef.current;
+      if (!sim) return;
+      sim.enqueueCommand({ type: 'SET_TARGETING', towerId, targeting });
+      sim.flushCommands();
+      syncHudFromSim();
+    },
+    [syncHudFromSim],
+  );
+
+  const handleSellTower = useCallback(
+    (towerId: string) => {
+      const sim = simRef.current;
+      if (!sim) return;
+      sim.enqueueCommand({ type: 'SELL_TOWER', towerId });
+      sim.flushCommands();
+      setSelectedTowerId(null);
+      setSelectedTower(null);
+      syncHudFromSim();
+    },
+    [syncHudFromSim],
+  );
 
   const handleRestart = useCallback(() => {
     const sim = simRef.current;
     if (!sim) return;
     sim.enqueueCommand({ type: 'RESTART_MATCH' });
     sim.flushCommands();
+    setSelectedBuildType(null);
+    setSelectedTowerId(null);
+    setSelectedTower(null);
     syncHudFromSim();
   }, [syncHudFromSim]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.repeat) return;
+
       if (event.code === 'Space') {
         event.preventDefault();
         handleTogglePause();
@@ -147,13 +219,35 @@ export function App() {
       } else if (event.code === 'KeyN') {
         event.preventDefault();
         handleCallWaveEarly();
+      } else if (event.code === 'Escape') {
+        setSelectedBuildType(null);
+        setSelectedTowerId(null);
+        setSelectedTower(null);
+      } else if (event.code === 'Delete' || event.code === 'Backspace') {
+        if (selectedTowerIdRef.current) {
+          event.preventDefault();
+          handleSellTower(selectedTowerIdRef.current);
+        }
+      } else if (event.code >= 'Digit1' && event.code <= 'Digit6') {
+        const idx = Number(event.code.slice(5)) - 1;
+        const type = TOWER_ORDER[idx];
+        if (type) {
+          event.preventDefault();
+          handleSelectBuildType(selectedBuildRef.current === type ? null : type);
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [handleTogglePause, handleTriggerTithe, handleCallWaveEarly]);
+  }, [
+    handleTogglePause,
+    handleTriggerTithe,
+    handleCallWaveEarly,
+    handleSellTower,
+    handleSelectBuildType,
+  ]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -167,7 +261,6 @@ export function App() {
     let visualTimeSec = 0;
 
     const app = new Application();
-
     const cleanupCanvasListeners: Array<() => void> = [];
 
     const setup = async () => {
@@ -194,7 +287,10 @@ export function App() {
       const initialBoard = sim.getState().boards[0]!;
       const map = getMapById(initialBoard.mapId);
       boardRenderer = new BoardRenderer(app.stage, map);
+      rendererRef.current = boardRenderer;
       boardRenderer.resize(initialWidth, initialHeight);
+      boardRenderer.setBuildPreview(selectedBuildRef.current);
+      boardRenderer.setSelectedTower(selectedTowerIdRef.current);
 
       const updateSize = (width: number, height: number) => {
         const w = Math.max(1, Math.floor(width));
@@ -211,7 +307,10 @@ export function App() {
       resizeObserver.observe(host);
 
       const onWindowResize = () => {
-        updateSize(host.clientWidth || window.innerWidth, host.clientHeight || window.innerHeight);
+        updateSize(
+          host.clientWidth || window.innerWidth,
+          host.clientHeight || window.innerHeight,
+        );
       };
       window.addEventListener('resize', onWindowResize);
       cleanupCanvasListeners.push(() =>
@@ -225,14 +324,16 @@ export function App() {
         const sy = event.clientY - rect.top;
         const tile = boardRenderer.handlePointerMove(sx, sy);
 
-        const board = sim.getState().boards[0]!;
-        const hoveredEnemy = boardRenderer.pickEnemyAt(
-          sx,
-          sy,
-          board,
-          sim.getInterpolationAlpha(),
-        );
-        app.canvas.style.cursor = hoveredEnemy ? 'crosshair' : 'default';
+        if (selectedBuildRef.current) {
+          app.canvas.style.cursor = 'crosshair';
+        } else if (tile) {
+          const hasTower = sim
+            .getState()
+            .boards[0]!.towers.some((t) => t.gx === tile.x && t.gy === tile.y);
+          app.canvas.style.cursor = hasTower ? 'pointer' : 'default';
+        } else {
+          app.canvas.style.cursor = 'default';
+        }
 
         setHoveredTile((prev) => {
           if (
@@ -247,26 +348,65 @@ export function App() {
       };
 
       const onPointerDown = (event: PointerEvent) => {
-        if (!boardRenderer || event.button !== 0) return;
+        if (!boardRenderer) return;
+
+        if (event.button === 2) {
+          setSelectedBuildType(null);
+          setSelectedTowerId(null);
+          setSelectedTower(null);
+          return;
+        }
+
+        if (event.button !== 0) return;
+
         const rect = app.canvas.getBoundingClientRect();
         const sx = event.clientX - rect.left;
         const sy = event.clientY - rect.top;
-        const board = sim.getState().boards[0]!;
-        const enemyId = boardRenderer.pickEnemyAt(
-          sx,
-          sy,
-          board,
-          sim.getInterpolationAlpha(),
-        );
-        if (enemyId) {
+        const tile = boardRenderer.handlePointerMove(sx, sy);
+
+        const buildType = selectedBuildRef.current;
+        if (buildType) {
+          if (!tile) return;
           sim.enqueueCommand({
-            type: 'DEBUG_SMITE_ENEMY',
-            enemyId,
-            damage: 45,
+            type: 'PLACE_TOWER',
+            towerType: buildType,
+            gx: tile.x,
+            gy: tile.y,
           });
-          sim.flushCommands();
+          const events = sim.flushCommands();
+          boardRenderer.ingestEvents(events);
+          const placed = events.find((e) => e.type === 'TOWER_PLACED');
+          if (placed && placed.type === 'TOWER_PLACED') {
+            if (!event.shiftKey) {
+              setSelectedBuildType(null);
+              setSelectedTowerId(placed.towerId);
+            }
+          }
           syncHudFromSim();
+          return;
         }
+
+        if (tile) {
+          const board = sim.getState().boards[0]!;
+          const tower = board.towers.find(
+            (t) => t.gx === tile.x && t.gy === tile.y,
+          );
+          if (tower) {
+            setSelectedTowerId(tower.id);
+            setSelectedTower({ ...tower });
+            return;
+          }
+        }
+
+        setSelectedTowerId(null);
+        setSelectedTower(null);
+      };
+
+      const onContextMenu = (event: MouseEvent) => {
+        event.preventDefault();
+        setSelectedBuildType(null);
+        setSelectedTowerId(null);
+        setSelectedTower(null);
       };
 
       const onPointerLeave = () => {
@@ -277,10 +417,12 @@ export function App() {
 
       app.canvas.addEventListener('pointermove', onPointerMove);
       app.canvas.addEventListener('pointerdown', onPointerDown);
+      app.canvas.addEventListener('contextmenu', onContextMenu);
       app.canvas.addEventListener('pointerleave', onPointerLeave);
       cleanupCanvasListeners.push(() => {
         app.canvas.removeEventListener('pointermove', onPointerMove);
         app.canvas.removeEventListener('pointerdown', onPointerDown);
+        app.canvas.removeEventListener('contextmenu', onContextMenu);
         app.canvas.removeEventListener('pointerleave', onPointerLeave);
       });
 
@@ -288,7 +430,8 @@ export function App() {
         const dtSec = ticker.deltaMS / 1000;
         visualTimeSec += dtSec;
 
-        sim.advance(dtSec);
+        const events = sim.advance(dtSec);
+        boardRenderer?.ingestEvents(events);
         const state = sim.getState();
         const board = state.boards[0]!;
         boardRenderer?.render(
@@ -296,6 +439,7 @@ export function App() {
           sim.getInterpolationAlpha(),
           visualTimeSec,
           state.tick,
+          dtSec,
         );
         syncHudFromSim();
       });
@@ -310,6 +454,7 @@ export function App() {
         off();
       }
       if (initialized) {
+        rendererRef.current = null;
         boardRenderer?.destroy();
         app.destroy(true, { children: true });
       }
@@ -345,6 +490,22 @@ export function App() {
         onToggleSpeed={handleToggleSpeed}
         onRestart={handleRestart}
       />
+      <TowerDock
+        cash={hud.cash}
+        selectedBuildType={selectedBuildType}
+        onSelectBuildType={handleSelectBuildType}
+      />
+      {selectedTower ? (
+        <TowerInspector
+          tower={selectedTower}
+          onSetTargeting={handleSetTargeting}
+          onSell={handleSellTower}
+          onClose={() => {
+            setSelectedTowerId(null);
+            setSelectedTower(null);
+          }}
+        />
+      ) : null}
     </main>
   );
 }

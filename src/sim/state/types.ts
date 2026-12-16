@@ -1,4 +1,5 @@
 import type { EnemyTypeId } from '../data/enemies';
+import type { TowerTypeId } from '../data/towers';
 
 export type TileType = 'PATH' | 'BUILD' | 'BLOCKED' | 'CONDUIT';
 
@@ -33,6 +34,52 @@ export interface ScheduledSpawn {
   waveNumber: number;
 }
 
+export type TargetingMode = 'FIRST' | 'STRONG' | 'CLOSE' | 'LAST';
+
+export interface TowerEntity {
+  id: string;
+  type: TowerTypeId;
+  gx: number;
+  gy: number;
+  onConduit: boolean;
+  targeting: TargetingMode;
+  cooldownTicks: number;
+  disabledTicks: number;
+  lastFiredTick: number;
+  totalInvested: number;
+  kills: number;
+  totalDamageDealt: number;
+  pathA: number;
+  pathB: number;
+  evolved: boolean;
+}
+
+export type ProjectileKind = 'SPLASH' | 'PIERCE_LINE';
+
+export interface ProjectileEntity {
+  id: string;
+  kind: ProjectileKind;
+  sourceTowerId: string;
+  towerType: TowerTypeId;
+  x: number;
+  y: number;
+  prevX: number;
+  prevY: number;
+  vx: number;
+  vy: number;
+  speed: number;
+  damage: number;
+  targetEnemyId: string | null;
+  targetX: number;
+  targetY: number;
+  splashRadius: number;
+  maxPierce: number;
+  hitRadius: number;
+  hitEnemyIds: string[];
+  distanceTraveled: number;
+  maxDistance: number;
+}
+
 export interface EnemyEntity {
   id: string;
   type: EnemyTypeId;
@@ -54,7 +101,13 @@ export interface EnemyEntity {
   leakDamage: number;
   isBoss: boolean;
   cloaked: boolean;
+  revealedByTrueSight: boolean;
   enraged: boolean;
+  scorchRemainingSec: number;
+  scorchDps: number;
+  scorchSourceTowerId: string | null;
+  drenchedRemainingSec: number;
+  drenchedSlowFactor: number;
   timeSinceDamaged: number;
   lastDamagedTick: number;
   triggeredThresholds: number[];
@@ -77,6 +130,8 @@ export interface BoardState {
   maxHp: number;
   nextEntitySeq: number;
   enemies: EnemyEntity[];
+  towers: TowerEntity[];
+  projectiles: ProjectileEntity[];
   spawnQueue: ScheduledSpawn[];
 }
 

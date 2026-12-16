@@ -1,5 +1,6 @@
 import type { EnemyTypeId } from '../data/enemies';
-import type { SimSpeed } from '../state/types';
+import type { TowerAttackKind, TowerTypeId } from '../data/towers';
+import type { GridPoint, SimSpeed, TargetingMode } from '../state/types';
 
 export type SimEvent =
   | { type: 'TICK_ADVANCED'; tick: number }
@@ -32,6 +33,58 @@ export type SimEvent =
       wave: number;
       bonusCash: number;
       bonusVex: number;
+      tick: number;
+    }
+  | {
+      type: 'TOWER_PLACED';
+      boardIndex: number;
+      towerId: string;
+      towerType: TowerTypeId;
+      gx: number;
+      gy: number;
+      onConduit: boolean;
+      cost: number;
+      tick: number;
+    }
+  | {
+      type: 'TOWER_SOLD';
+      boardIndex: number;
+      towerId: string;
+      refund: number;
+      tick: number;
+    }
+  | {
+      type: 'TOWER_TARGETING_CHANGED';
+      boardIndex: number;
+      towerId: string;
+      targeting: TargetingMode;
+      tick: number;
+    }
+  | {
+      type: 'TOWER_DISABLED';
+      boardIndex: number;
+      towerId: string;
+      durationTicks: number;
+      tick: number;
+    }
+  | {
+      type: 'TOWER_FIRED';
+      boardIndex: number;
+      towerId: string;
+      towerType: TowerTypeId;
+      attackKind: TowerAttackKind;
+      origin: GridPoint;
+      points: GridPoint[];
+      cleaveRadius?: number;
+      tick: number;
+    }
+  | {
+      type: 'SPLASH_IMPACT';
+      boardIndex: number;
+      towerType: TowerTypeId;
+      x: number;
+      y: number;
+      radius: number;
       tick: number;
     }
   | {

@@ -7,10 +7,12 @@ import { spawnEnemyOnBoard } from './waves';
 export interface DamageOptions {
   pure?: boolean;
   shieldMultiplier?: number;
+  sourceTowerId?: string | null;
   tick: number;
 }
 
 const BOSS_THRESHOLD_SPAWN_COUNT = 4;
+const BOSS_TOWER_DISABLE_TICKS = 180; // 3.0s at 60Hz
 
 /**
  * Shared enemy damage pipeline:
@@ -68,6 +70,13 @@ export function applyEnemyDamage(
     tick: options.tick,
   });
 
+  const sourceTower = options.sourceTowerId
+    ? board.towers.find((t) => t.id === options.sourceTowerId)
+    : undefined;
+  if (sourceTower) {
+    sourceTower.totalDamageDealt += shieldDamage + hpDamage;
+  }
+
   // Cinder Brute Enrage (< 40% HP)
   if (
     !enemy.enraged &&
@@ -113,6 +122,30 @@ export function applyEnemyDamage(
           spawnedIds,
           tick: options.tick,
         });
+
+        if (board.towers.length > 0) {
+          let closest = board.towers[0]!;
+          let bestDist = Math.hypot(closest.gx - enemy.x, closest.gy - enemy.y);
+          for (let ti = 1; ti < board.towers.length; ti += 1) {
+            const candidate = board.towers[ti]!;
+            const d = Math.hypot(candidate.gx - enemy.x, candidate.gy - enemy.y);
+            if (d < bestDist) {
+              bestDist = d;
+              closest = candidate;
+            }
+          }
+          closest.disabledTicks = Math.max(
+            closest.disabledTicks,
+            BOSS_TOWER_DISABLE_TICKS,
+          );
+          events.push({
+            type: 'TOWER_DISABLED',
+            boardIndex: board.boardIndex,
+            towerId: closest.id,
+            durationTicks: BOSS_TOWER_DISABLE_TICKS,
+            tick: options.tick,
+          });
+        }
       }
     }
   }
@@ -122,6 +155,10 @@ export function applyEnemyDamage(
     const idx = board.enemies.indexOf(enemy);
     if (idx !== -1) {
       board.enemies.splice(idx, 1);
+    }
+
+    if (sourceTower) {
+      sourceTower.kills += 1;
     }
 
     board.cash += enemy.bounty;

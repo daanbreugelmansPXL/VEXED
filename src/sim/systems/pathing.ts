@@ -55,11 +55,12 @@ export function samplePathAtDistance(
 }
 
 export function getEffectiveSpeed(enemy: EnemyEntity): number {
-  if (!enemy.enraged) {
-    return enemy.baseSpeed;
-  }
-  const mult = ENEMY_DEFINITIONS[enemy.type].enrageSpeedMultiplier;
-  return enemy.baseSpeed * mult;
+  const enrageMult = enemy.enraged
+    ? ENEMY_DEFINITIONS[enemy.type].enrageSpeedMultiplier
+    : 1.0;
+  const slowMult =
+    enemy.drenchedRemainingSec > 0 ? Math.max(0.1, 1 - enemy.drenchedSlowFactor) : 1.0;
+  return enemy.baseSpeed * enrageMult * slowMult;
 }
 
 const EXIT_EPSILON = 1e-9;

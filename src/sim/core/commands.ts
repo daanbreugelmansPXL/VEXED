@@ -1,4 +1,5 @@
-import type { SimSpeed } from '../state/types';
+import type { TowerTypeId } from '../data/towers';
+import type { SimSpeed, TargetingMode } from '../state/types';
 
 export type Command =
   | { type: 'SET_PAUSE'; paused: boolean }
@@ -7,5 +8,19 @@ export type Command =
   | { type: 'TOGGLE_SPEED' }
   | { type: 'TRIGGER_TITHE'; boardIndex?: number }
   | { type: 'CALL_WAVE_EARLY'; boardIndex?: number }
+  | {
+      type: 'PLACE_TOWER';
+      boardIndex?: number;
+      towerType: TowerTypeId;
+      gx: number;
+      gy: number;
+    }
+  | { type: 'SELL_TOWER'; boardIndex?: number; towerId: string }
+  | {
+      type: 'SET_TARGETING';
+      boardIndex?: number;
+      towerId: string;
+      targeting: TargetingMode;
+    }
   | { type: 'DEBUG_SMITE_ENEMY'; boardIndex?: number; enemyId: string; damage?: number }
   | { type: 'RESTART_MATCH'; seed?: number };

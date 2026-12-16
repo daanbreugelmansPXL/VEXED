@@ -1,6 +1,7 @@
 import { MAX_WAVES } from '../data/waves';
 import { DEFAULT_MAP, getMapById } from '../data/maps';
 import type { BoardState, MatchState, SimSpeed } from '../state/types';
+import { stepBoardCombat } from '../systems/combat';
 import { debugSmiteEnemy } from '../systems/damage';
 import {
   ECO_INTERVAL_TICKS,
@@ -9,6 +10,7 @@ import {
   triggerTithe,
 } from '../systems/economy';
 import { stepBoardPathing } from '../systems/pathing';
+import { placeTower, sellTower, setTowerTargeting } from '../systems/towers';
 import {
   PREP_DURATION_TICKS,
   checkVictoryCondition,
@@ -41,6 +43,8 @@ function createInitialBoard(boardIndex: number): BoardState {
     maxHp: 20,
     nextEntitySeq: 0,
     enemies: [],
+    towers: [],
+    projectiles: [],
     spawnQueue: [],
   };
 }
@@ -149,6 +153,44 @@ export class SimulationLoop {
           }
           break;
         }
+        case 'PLACE_TOWER': {
+          const board = this.state.boards[cmd.boardIndex ?? 0];
+          if (board) {
+            const map = getMapById(board.mapId);
+            events.push(
+              ...placeTower(
+                board,
+                map,
+                cmd.towerType,
+                cmd.gx,
+                cmd.gy,
+                this.state.tick,
+              ),
+            );
+          }
+          break;
+        }
+        case 'SELL_TOWER': {
+          const board = this.state.boards[cmd.boardIndex ?? 0];
+          if (board) {
+            events.push(...sellTower(board, cmd.towerId, this.state.tick));
+          }
+          break;
+        }
+        case 'SET_TARGETING': {
+          const board = this.state.boards[cmd.boardIndex ?? 0];
+          if (board) {
+            events.push(
+              ...setTowerTargeting(
+                board,
+                cmd.towerId,
+                cmd.targeting,
+                this.state.tick,
+              ),
+            );
+          }
+          break;
+        }
         case 'DEBUG_SMITE_ENEMY': {
           const board = this.state.boards[cmd.boardIndex ?? 0];
           if (board && board.status === 'PLAYING') {
@@ -174,6 +216,7 @@ export class SimulationLoop {
     for (const board of this.state.boards) {
       const map = getMapById(board.mapId);
       events.push(...stepBoardWaves(board, map, this.state.tick));
+      events.push(...stepBoardCombat(board, map, DT, this.state.tick));
       events.push(...stepBoardPathing(board, map, DT, this.state.tick));
       events.push(...stepBoardEconomy(board, this.state.tick));
       events.push(...checkVictoryCondition(board, this.state.tick));

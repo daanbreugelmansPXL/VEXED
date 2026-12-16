@@ -324,7 +324,9 @@ export function Hud({
               <span className={styles.muted}>TILE (—, —) · HOVER ARENA</span>
             )}
           </div>
-          <div className={styles.hintBadge}>CLICK ENEMY: SMITE (45 DMG)</div>
+          <div className={styles.hintBadge}>
+            1–6 BUILD · DEL SELL · RMB CANCEL
+          </div>
         </div>
       </footer>
     </div>

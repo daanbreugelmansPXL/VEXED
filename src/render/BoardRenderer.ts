@@ -1,12 +1,17 @@
 import { Container, Graphics } from 'pixi.js';
+import type { SimEvent } from '../sim/core/events';
 import type { EnemyTypeId } from '../sim/data/enemies';
 import { getTileType } from '../sim/data/maps';
+import { TOWER_DEFINITIONS, type TowerTypeId } from '../sim/data/towers';
 import type {
   BoardState,
   EnemyEntity,
+  GridPoint,
   MapDefinition,
   TileType,
+  TowerEntity,
 } from '../sim/state/types';
+import { canPlaceTower } from '../sim/systems/towers';
 import {
   IDENTITY_CAMERA,
   PATH_RECESS,
@@ -60,6 +65,10 @@ export const PALETTE = {
   brutePlate: 0x3a1218,
   titheGold: 0xe0a96d,
 
+  tarSlate: 0x6c757d,
+  tarLight: 0x9ba5b4,
+  lanternMint: 0x72efdd,
+
   hpBarFill: 0xff3b30,
   shieldBarFill: 0x00f5d4,
   barBg: 0x0d0f14,
@@ -85,6 +94,54 @@ interface EnemyVisual {
   lastEnraged: boolean;
   lastFlash: boolean;
 }
+
+interface TowerVisual {
+  root: Container;
+  base: Graphics;
+  turret: Graphics;
+  overlay: Graphics;
+  type: TowerTypeId;
+}
+
+type ActiveVfx =
+  | {
+      kind: 'BEAM';
+      origin: GridPoint;
+      target: GridPoint;
+      color: number;
+      age: number;
+      duration: number;
+    }
+  | {
+      kind: 'CHAIN';
+      origin: GridPoint;
+      points: GridPoint[];
+      age: number;
+      duration: number;
+    }
+  | {
+      kind: 'CLEAVE';
+      origin: GridPoint;
+      radius: number;
+      age: number;
+      duration: number;
+    }
+  | {
+      kind: 'SPLASH';
+      x: number;
+      y: number;
+      radius: number;
+      color: number;
+      age: number;
+      duration: number;
+    }
+  | {
+      kind: 'PIERCE_TRAIL';
+      origin: GridPoint;
+      target: GridPoint;
+      age: number;
+      duration: number;
+    };
 
 const HALF_W = TILE_W * 0.5;
 const HALF_H = TILE_H * 0.5;
@@ -153,6 +210,40 @@ function getBodyCenterYOffset(type: EnemyTypeId): number {
   }
 }
 
+function getTowerAccentColor(type: TowerTypeId): number {
+  switch (type) {
+    case 'CINDER_SPIRE':
+      return PALETTE.skitterOrange;
+    case 'TAR_CENSER':
+      return PALETTE.tarLight;
+    case 'SHARD_RAIL':
+      return PALETTE.conduitCyan;
+    case 'LANTERN_WARD':
+      return PALETTE.lanternMint;
+    case 'BONE_REAPER':
+      return PALETTE.bruteCrimson;
+    case 'HEX_CONDUIT':
+      return PALETTE.conduitViolet;
+  }
+}
+
+function getTowerMuzzleYOffset(type: TowerTypeId): number {
+  switch (type) {
+    case 'SHARD_RAIL':
+      return -26;
+    case 'HEX_CONDUIT':
+      return -28;
+    case 'LANTERN_WARD':
+      return -24;
+    case 'CINDER_SPIRE':
+      return -25;
+    case 'BONE_REAPER':
+      return -15;
+    case 'TAR_CENSER':
+      return -14;
+  }
+}
+
 export class BoardRenderer {
   private readonly map: MapDefinition;
   private readonly boardContainer = new Container();
@@ -160,14 +251,22 @@ export class BoardRenderer {
   private readonly terrainLayer = new Graphics();
   private readonly conduitPulseLayer = new Graphics();
   private readonly portalLayer = new Graphics();
+  private readonly rangeOverlayLayer = new Graphics();
   private readonly hoverTerrainLayer = new Graphics();
   private readonly entityLayer = new Container();
+  private readonly vfxLayer = new Graphics();
   private readonly hoverElevatedLayer = new Graphics();
 
   private readonly enemyVisuals = new Map<string, EnemyVisual>();
+  private readonly towerVisuals = new Map<string, TowerVisual>();
+  private readonly previewGhostContainer = new Container();
+  private readonly previewGhostGraphic = new Graphics();
+  private readonly activeVfx: ActiveVfx[] = [];
 
   private camera: IsoCamera = IDENTITY_CAMERA;
   private hovered: HoveredTile | null = null;
+  private buildPreviewType: TowerTypeId | null = null;
+  private selectedTowerId: string | null = null;
   private viewportWidth = 1280;
   private viewportHeight = 720;
 
@@ -175,14 +274,19 @@ export class BoardRenderer {
     this.map = map;
 
     this.entityLayer.sortableChildren = true;
+    this.previewGhostContainer.visible = false;
+    this.previewGhostContainer.addChild(this.previewGhostGraphic);
+    this.entityLayer.addChild(this.previewGhostContainer);
 
     this.boardContainer.addChild(
       this.underShadowLayer,
       this.terrainLayer,
       this.conduitPulseLayer,
       this.portalLayer,
+      this.rangeOverlayLayer,
       this.hoverTerrainLayer,
       this.entityLayer,
+      this.vfxLayer,
       this.hoverElevatedLayer,
     );
 
@@ -199,6 +303,75 @@ export class BoardRenderer {
     return this.hovered;
   }
 
+  setBuildPreview(towerType: TowerTypeId | null): void {
+    if (this.buildPreviewType === towerType) return;
+    this.buildPreviewType = towerType;
+    if (towerType) {
+      this.drawTowerSilhouette(this.previewGhostGraphic, towerType);
+    } else {
+      this.previewGhostGraphic.clear();
+      this.previewGhostContainer.visible = false;
+    }
+  }
+
+  setSelectedTower(towerId: string | null): void {
+    this.selectedTowerId = towerId;
+  }
+
+  ingestEvents(events: readonly SimEvent[]): void {
+    for (const ev of events) {
+      if (ev.type === 'TOWER_FIRED') {
+        if (ev.attackKind === 'INSTANT_BEAM' && ev.points[0]) {
+          this.activeVfx.push({
+            kind: 'BEAM',
+            origin: ev.origin,
+            target: ev.points[0],
+            color: PALETTE.lanternMint,
+            age: 0,
+            duration: 0.14,
+          });
+        } else if (ev.attackKind === 'CHAIN_LIGHTNING' && ev.points.length > 0) {
+          this.activeVfx.push({
+            kind: 'CHAIN',
+            origin: ev.origin,
+            points: ev.points,
+            age: 0,
+            duration: 0.18,
+          });
+        } else if (ev.attackKind === 'MELEE_CLEAVE') {
+          this.activeVfx.push({
+            kind: 'CLEAVE',
+            origin: ev.origin,
+            radius: ev.cleaveRadius ?? 1.7,
+            age: 0,
+            duration: 0.18,
+          });
+        } else if (ev.attackKind === 'PIERCE_LINE' && ev.points[0]) {
+          this.activeVfx.push({
+            kind: 'PIERCE_TRAIL',
+            origin: ev.origin,
+            target: ev.points[0],
+            age: 0,
+            duration: 0.15,
+          });
+        }
+      } else if (ev.type === 'SPLASH_IMPACT') {
+        this.activeVfx.push({
+          kind: 'SPLASH',
+          x: ev.x,
+          y: ev.y,
+          radius: ev.radius,
+          color:
+            ev.towerType === 'TAR_CENSER'
+              ? PALETTE.tarSlate
+              : PALETTE.skitterOrange,
+          age: 0,
+          duration: 0.24,
+        });
+      }
+    }
+  }
+
   resize(width: number, height: number): void {
     this.viewportWidth = Math.max(1, width);
     this.viewportHeight = Math.max(1, height);
@@ -207,7 +380,7 @@ export class BoardRenderer {
       this.viewportHeight,
       this.map.cols,
       this.map.rows,
-      { top: 116, right: 32, bottom: 44, left: 32 },
+      { top: 116, right: 32, bottom: 108, left: 32 },
     );
 
     this.boardContainer.position.set(this.camera.originX, this.camera.originY);
@@ -250,55 +423,444 @@ export class BoardRenderer {
     this.hoverElevatedLayer.clear();
   }
 
-  /**
-   * Returns the frontmost enemy ID under screen coordinates (screenX, screenY), or null.
-   */
-  pickEnemyAt(
-    screenX: number,
-    screenY: number,
-    board: BoardState,
-    alpha: number,
-  ): string | null {
-    if (board.enemies.length === 0) return null;
-
-    const localX = (screenX - this.camera.originX) / this.camera.scale;
-    const localY = (screenY - this.camera.originY) / this.camera.scale;
-
-    const sorted = [...board.enemies].sort(
-      (a, b) => b.x + b.y - (a.x + a.y),
-    );
-
-    for (const enemy of sorted) {
-      const interpX = enemy.prevX + (enemy.x - enemy.prevX) * alpha;
-      const interpY = enemy.prevY + (enemy.y - enemy.prevY) * alpha;
-      const iso = gridToIso(interpX, interpY, IDENTITY_CAMERA);
-
-      const cx = iso.x;
-      const cy = iso.y + PATH_RECESS + getBodyCenterYOffset(enemy.type);
-      const hitRadius = enemy.isBoss ? 34 : 22;
-
-      if (Math.hypot(localX - cx, localY - cy) <= hitRadius) {
-        return enemy.id;
-      }
-    }
-
-    return null;
-  }
-
   render(
     board: BoardState,
     alpha: number,
     elapsedVisualSec: number,
     currentTick = 0,
+    dtSec = 1 / 60,
   ): void {
     this.drawDynamicConduits(elapsedVisualSec);
     this.drawDynamicPortals(elapsedVisualSec);
+    this.drawRangeAndPreview(board);
+    this.syncTowers(board, elapsedVisualSec, currentTick);
     this.syncEnemies(board, alpha, elapsedVisualSec, currentTick);
+    this.drawVfxAndProjectiles(board, alpha, dtSec);
   }
 
   destroy(): void {
     this.enemyVisuals.clear();
+    this.towerVisuals.clear();
+    this.activeVfx.length = 0;
     this.boardContainer.destroy({ children: true });
+  }
+
+  private drawIsoRangeEllipse(
+    g: Graphics,
+    gx: number,
+    gy: number,
+    rangeTiles: number,
+    color: number,
+    fillAlpha: number,
+    strokeAlpha: number,
+  ): void {
+    const center = gridToIso(gx, gy, IDENTITY_CAMERA);
+    const rx = rangeTiles * HALF_W * Math.SQRT2;
+    const ry = rangeTiles * HALF_H * Math.SQRT2;
+
+    g.ellipse(center.x, center.y, rx, ry)
+      .fill({ color, alpha: fillAlpha })
+      .stroke({ width: 1.8, color, alpha: strokeAlpha });
+  }
+
+  private drawRangeAndPreview(board: BoardState): void {
+    this.rangeOverlayLayer.clear();
+
+    // Selected placed tower range
+    if (this.selectedTowerId) {
+      const selected = board.towers.find((t) => t.id === this.selectedTowerId);
+      if (selected) {
+        const def = TOWER_DEFINITIONS[selected.type];
+        const accent = getTowerAccentColor(selected.type);
+        const center = gridToIso(selected.gx, selected.gy, IDENTITY_CAMERA);
+
+        this.rangeOverlayLayer
+          .poly(tileDiamondPoints(center.x, center.y, 0.96))
+          .stroke({ width: 2.4, color: accent, alpha: 0.95 });
+
+        this.drawIsoRangeEllipse(
+          this.rangeOverlayLayer,
+          selected.gx,
+          selected.gy,
+          def.range,
+          accent,
+          0.08,
+          0.65,
+        );
+      }
+    }
+
+    // Build preview ghost + range ellipse on hover
+    if (this.buildPreviewType && this.hovered) {
+      const def = TOWER_DEFINITIONS[this.buildPreviewType];
+      const valid = canPlaceTower(
+        board,
+        this.map,
+        this.buildPreviewType,
+        this.hovered.x,
+        this.hovered.y,
+      );
+      const color = valid ? PALETTE.hoverValid : PALETTE.hoverInvalid;
+      const center = gridToIso(this.hovered.x, this.hovered.y, IDENTITY_CAMERA);
+
+      this.drawIsoRangeEllipse(
+        this.rangeOverlayLayer,
+        this.hovered.x,
+        this.hovered.y,
+        def.range,
+        color,
+        0.09,
+        0.75,
+      );
+
+      this.previewGhostContainer.visible = true;
+      this.previewGhostContainer.position.set(center.x, center.y);
+      this.previewGhostContainer.zIndex =
+        (this.hovered.x + this.hovered.y) * 1000 + 6;
+      this.previewGhostGraphic.alpha = valid ? 0.62 : 0.36;
+      this.previewGhostGraphic.tint = valid ? 0xffffff : 0xff6b6b;
+    } else {
+      this.previewGhostContainer.visible = false;
+    }
+  }
+
+  private syncTowers(
+    board: BoardState,
+    elapsedSec: number,
+    currentTick: number,
+  ): void {
+    const activeIds = new Set<string>();
+
+    for (const tower of board.towers) {
+      activeIds.add(tower.id);
+
+      let visual = this.towerVisuals.get(tower.id);
+      if (!visual) {
+        visual = this.createTowerVisual(tower);
+        this.towerVisuals.set(tower.id, visual);
+        this.entityLayer.addChild(visual.root);
+      }
+
+      this.updateTowerVisual(visual, tower, elapsedSec, currentTick);
+    }
+
+    for (const [id, visual] of this.towerVisuals.entries()) {
+      if (!activeIds.has(id)) {
+        this.entityLayer.removeChild(visual.root);
+        visual.root.destroy({ children: true });
+        this.towerVisuals.delete(id);
+      }
+    }
+  }
+
+  private createTowerVisual(tower: TowerEntity): TowerVisual {
+    const root = new Container();
+    const base = new Graphics();
+    const turret = new Graphics();
+    const overlay = new Graphics();
+
+    const iso = gridToIso(tower.gx, tower.gy, IDENTITY_CAMERA);
+    root.position.set(iso.x, iso.y);
+    root.zIndex = (tower.gx + tower.gy) * 1000 + 5;
+
+    // Ground plinth under every tower
+    const accent = getTowerAccentColor(tower.type);
+    base
+      .poly(tileDiamondPoints(0, 0, 0.72))
+      .fill({ color: 0x111520 })
+      .stroke({
+        width: 1.5,
+        color: tower.onConduit ? PALETTE.conduitCyan : accent,
+        alpha: tower.onConduit ? 0.9 : 0.55,
+      });
+
+    this.drawTowerSilhouette(turret, tower.type);
+
+    root.addChild(base, turret, overlay);
+    return { root, base, turret, overlay, type: tower.type };
+  }
+
+  private drawTowerSilhouette(g: Graphics, type: TowerTypeId): void {
+    g.clear();
+
+    switch (type) {
+      case 'CINDER_SPIRE': {
+        // Jagged obsidian brazier spire with glowing orange flame crown
+        g.poly([-12, -2, -6, -24, 0, -28, 6, -24, 12, -2, 0, 5])
+          .fill({ color: 0x1c2130 })
+          .stroke({ width: 1.4, color: 0x3b445e });
+        g.poly([-12, -2, -6, -24, 0, -28, 0, 5]).fill({ color: 0x131722 });
+        // Brazier cup + ember flame
+        g.poly([0, -39, 8, -26, 0, -20, -8, -26])
+          .fill({ color: PALETTE.skitterOrange })
+          .stroke({ width: 1.4, color: PALETTE.skitterCore });
+        g.poly([0, -33, 3.5, -26, 0, -22, -3.5, -26]).fill({
+          color: PALETTE.skitterCore,
+        });
+        break;
+      }
+
+      case 'TAR_CENSER': {
+        // Heavy dark iron cauldron pedestal with slate tar vat
+        g.poly([-14, -4, -10, -16, 10, -16, 14, -4, 0, 4])
+          .fill({ color: 0x262c3a })
+          .stroke({ width: 1.4, color: PALETTE.tarLight });
+        g.poly([-14, -4, -10, -16, 0, -13, 0, 4]).fill({ color: 0x181c26 });
+        g.ellipse(0, -16, 11, 5.5)
+          .fill({ color: PALETTE.tarSlate })
+          .stroke({ width: 1.4, color: PALETTE.tarLight });
+        g.circle(-3, -16, 2.2).fill({ color: PALETTE.tarLight });
+        g.circle(4, -15, 1.6).fill({ color: PALETTE.tarLight });
+        break;
+      }
+
+      case 'SHARD_RAIL': {
+        // Sleek twin-pronged rail obelisk with cyan plasma core
+        g.poly([-11, 0, -8, -32, -2, -36, -3, -2]).fill({ color: 0x161c28 });
+        g.poly([11, 0, 8, -32, 2, -36, 3, -2]).fill({ color: 0x242d40 });
+        g.poly([-11, 0, -8, -32, -2, -36, -3, -2]).stroke({
+          width: 1.3,
+          color: PALETTE.conduitCyan,
+          alpha: 0.7,
+        });
+        g.poly([11, 0, 8, -32, 2, -36, 3, -2]).stroke({
+          width: 1.3,
+          color: PALETTE.conduitCyan,
+          alpha: 0.7,
+        });
+        // Plasma core rail
+        g.rect(-1.8, -32, 3.6, 26).fill({ color: PALETTE.conduitCyan });
+        g.circle(0, -26, 3.5).fill({ color: 0xe6fffb });
+        break;
+      }
+
+      case 'LANTERN_WARD': {
+        // Slender sentinel pillar with luminous True Sight diamond
+        g.poly([-7, 0, -4, -22, 4, -22, 7, 0, 0, 4])
+          .fill({ color: 0x1b2330 })
+          .stroke({ width: 1.3, color: PALETTE.lanternMint, alpha: 0.75 });
+        g.poly([0, -38, 9, -27, 0, -16, -9, -27])
+          .fill({ color: PALETTE.lanternMint, alpha: 0.88 })
+          .stroke({ width: 1.5, color: 0xffffff });
+        g.poly([0, -32, 4, -27, 0, -22, -4, -27]).fill({ color: 0xffffff });
+        break;
+      }
+
+      case 'BONE_REAPER': {
+        // Crimson scythe-altar with twin crossed blades
+        g.poly([-11, 0, -6, -16, 6, -16, 11, 0, 0, 5])
+          .fill({ color: 0x22161c })
+          .stroke({ width: 1.4, color: PALETTE.bruteCrimson });
+        // Twin crossed scythe arcs
+        g.poly([-16, -24, -4, -18, 12, -6, 0, -13])
+          .fill({ color: PALETTE.bruteCrimson })
+          .stroke({ width: 1.2, color: 0xffa8a3 });
+        g.poly([16, -24, 4, -18, -12, -6, 0, -13])
+          .fill({ color: 0xc92a22 })
+          .stroke({ width: 1.2, color: 0xffa8a3 });
+        g.circle(0, -15, 3.5).fill({ color: 0xffd8d6 });
+        break;
+      }
+
+      case 'HEX_CONDUIT': {
+        // Faceted amethyst Tesla-pylon
+        g.poly([-10, 0, -5, -28, 0, -32, 5, -28, 10, 0, 0, 5])
+          .fill({ color: 0x211936 })
+          .stroke({ width: 1.4, color: PALETTE.conduitViolet });
+        g.poly([-10, 0, -5, -28, 0, -32, 0, 5]).fill({ color: 0x161124 });
+        // Floating amethyst crystal crown
+        g.poly([0, -42, 7, -33, 0, -24, -7, -33])
+          .fill({ color: PALETTE.conduitViolet })
+          .stroke({ width: 1.4, color: PALETTE.stalkerEyes });
+        g.circle(0, -33, 2.5).fill({ color: PALETTE.stalkerEyes });
+        break;
+      }
+    }
+  }
+
+  private updateTowerVisual(
+    visual: TowerVisual,
+    tower: TowerEntity,
+    elapsedSec: number,
+    currentTick: number,
+  ): void {
+    // Subtle firing recoil kick
+    const ticksSinceFire = currentTick - tower.lastFiredTick;
+    if (ticksSinceFire >= 0 && ticksSinceFire <= 5) {
+      const kick = Math.sin((ticksSinceFire / 5) * Math.PI) * 3.5;
+      visual.turret.position.set(0, -kick);
+    } else {
+      visual.turret.position.set(0, 0);
+    }
+
+    visual.overlay.clear();
+
+    if (tower.disabledTicks > 0) {
+      visual.turret.alpha = 0.45;
+      const pulse = 0.55 + 0.45 * Math.sin(elapsedSec * 12);
+      visual.overlay
+        .poly(tileDiamondPoints(0, 0, 0.82))
+        .stroke({ width: 2, color: PALETTE.bruteCrimson, alpha: pulse });
+      // Crisp crimson X lock over disabled tower
+      visual.overlay
+        .moveTo(-10, -28)
+        .lineTo(10, -8)
+        .moveTo(10, -28)
+        .lineTo(-10, -8)
+        .stroke({ width: 2.5, color: PALETTE.bruteCrimson, alpha: 0.95 });
+    } else {
+      visual.turret.alpha = 1.0;
+
+      // Subtle True Sight aura ring under active Lantern Ward
+      if (tower.type === 'LANTERN_WARD') {
+        const pulse = 0.4 + 0.3 * Math.sin(elapsedSec * 2.8);
+        visual.overlay.ellipse(0, 0, 26, 13).stroke({
+          width: 1.2,
+          color: PALETTE.lanternMint,
+          alpha: pulse,
+        });
+      }
+    }
+  }
+
+  private drawVfxAndProjectiles(
+    board: BoardState,
+    alpha: number,
+    dtSec: number,
+  ): void {
+    this.vfxLayer.clear();
+
+    // 1. Live projectiles
+    for (const proj of board.projectiles) {
+      const ix = proj.prevX + (proj.x - proj.prevX) * alpha;
+      const iy = proj.prevY + (proj.y - proj.prevY) * alpha;
+      const iso = gridToIso(ix, iy, IDENTITY_CAMERA);
+      const yLift = -12;
+
+      if (proj.kind === 'SPLASH') {
+        const isTar = proj.towerType === 'TAR_CENSER';
+        const outer = isTar ? PALETTE.tarSlate : PALETTE.skitterOrange;
+        const inner = isTar ? PALETTE.tarLight : PALETTE.skitterCore;
+        this.vfxLayer
+          .circle(iso.x, iso.y + yLift, isTar ? 6.5 : 5.8)
+          .fill({ color: outer, alpha: 0.95 })
+          .stroke({ width: 1.5, color: inner });
+        this.vfxLayer.circle(iso.x, iso.y + yLift, 2.5).fill({ color: inner });
+      } else {
+        // PIERCE_LINE cyan bolt with short tail
+        const prevIso = gridToIso(proj.prevX, proj.prevY, IDENTITY_CAMERA);
+        const dx = iso.x - prevIso.x;
+        const dy = iso.y - prevIso.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const tx = iso.x - (dx / len) * 14;
+        const ty = iso.y - (dy / len) * 14;
+
+        this.vfxLayer
+          .moveTo(tx, ty + yLift)
+          .lineTo(iso.x, iso.y + yLift)
+          .stroke({ width: 3.4, color: PALETTE.conduitCyan, alpha: 0.95 });
+        this.vfxLayer
+          .circle(iso.x, iso.y + yLift, 3.0)
+          .fill({ color: 0xffffff });
+      }
+    }
+
+    // 2. Short-lived combat VFX
+    for (let i = this.activeVfx.length - 1; i >= 0; i -= 1) {
+      const fx = this.activeVfx[i]!;
+      fx.age += dtSec;
+      if (fx.age >= fx.duration) {
+        this.activeVfx.splice(i, 1);
+        continue;
+      }
+
+      const t = fx.age / fx.duration;
+      const fade = 1 - t;
+
+      switch (fx.kind) {
+        case 'BEAM': {
+          const a = gridToIso(fx.origin.x, fx.origin.y, IDENTITY_CAMERA);
+          const b = gridToIso(fx.target.x, fx.target.y, IDENTITY_CAMERA);
+          this.vfxLayer
+            .moveTo(a.x, a.y - 24)
+            .lineTo(b.x, b.y - 11)
+            .stroke({ width: 3.0 * fade + 1, color: fx.color, alpha: 0.85 * fade });
+          this.vfxLayer
+            .moveTo(a.x, a.y - 24)
+            .lineTo(b.x, b.y - 11)
+            .stroke({ width: 1.2, color: 0xffffff, alpha: fade });
+          break;
+        }
+
+        case 'PIERCE_TRAIL': {
+          const a = gridToIso(fx.origin.x, fx.origin.y, IDENTITY_CAMERA);
+          const b = gridToIso(fx.target.x, fx.target.y, IDENTITY_CAMERA);
+          this.vfxLayer
+            .moveTo(a.x, a.y - 22)
+            .lineTo(b.x, b.y - 12)
+            .stroke({ width: 1.6, color: PALETTE.conduitCyan, alpha: 0.45 * fade });
+          break;
+        }
+
+        case 'SPLASH': {
+          const c = gridToIso(fx.x, fx.y, IDENTITY_CAMERA);
+          const rx = fx.radius * HALF_W * Math.SQRT2 * (0.45 + 0.55 * t);
+          const ry = fx.radius * HALF_H * Math.SQRT2 * (0.45 + 0.55 * t);
+          this.vfxLayer
+            .ellipse(c.x, c.y + PATH_RECESS, rx, ry)
+            .fill({ color: fx.color, alpha: 0.22 * fade })
+            .stroke({ width: 2.2, color: fx.color, alpha: 0.9 * fade });
+          break;
+        }
+
+        case 'CLEAVE': {
+          const c = gridToIso(fx.origin.x, fx.origin.y, IDENTITY_CAMERA);
+          const rx = fx.radius * HALF_W * Math.SQRT2 * (0.55 + 0.45 * t);
+          const ry = fx.radius * HALF_H * Math.SQRT2 * (0.55 + 0.45 * t);
+          this.vfxLayer
+            .ellipse(c.x, c.y - 10, rx, ry)
+            .fill({ color: PALETTE.bruteCrimson, alpha: 0.14 * fade })
+            .stroke({ width: 3.2 * fade + 1, color: PALETTE.bruteCrimson, alpha: 0.95 * fade });
+          break;
+        }
+
+        case 'CHAIN': {
+          const pts: IsoPoint[] = [
+            (() => {
+              const o = gridToIso(fx.origin.x, fx.origin.y, IDENTITY_CAMERA);
+              return { x: o.x, y: o.y + getTowerMuzzleYOffset('HEX_CONDUIT') };
+            })(),
+            ...fx.points.map((p) => {
+              const iso = gridToIso(p.x, p.y, IDENTITY_CAMERA);
+              return { x: iso.x, y: iso.y - 12 };
+            }),
+          ];
+
+          for (let j = 0; j < pts.length - 1; j += 1) {
+            const p0 = pts[j]!;
+            const p1 = pts[j + 1]!;
+            const mx = (p0.x + p1.x) * 0.5 + (j % 2 === 0 ? 7 : -7);
+            const my = (p0.y + p1.y) * 0.5 - 8;
+
+            this.vfxLayer
+              .moveTo(p0.x, p0.y)
+              .lineTo(mx, my)
+              .lineTo(p1.x, p1.y)
+              .stroke({
+                width: 3.4 * fade + 0.8,
+                color: PALETTE.conduitViolet,
+                alpha: 0.95 * fade,
+              });
+            this.vfxLayer
+              .moveTo(p0.x, p0.y)
+              .lineTo(mx, my)
+              .lineTo(p1.x, p1.y)
+              .stroke({ width: 1.3, color: PALETTE.stalkerEyes, alpha: fade });
+          }
+          break;
+        }
+      }
+    }
   }
 
   private buildStaticArena(): void {
@@ -562,7 +1124,7 @@ export class BoardRenderer {
 
     root.addChild(shadow, body, overlay, bars);
 
-    const visual: EnemyVisual = {
+    return {
       root,
       shadow,
       body,
@@ -575,8 +1137,6 @@ export class BoardRenderer {
       lastEnraged: !enemy.enraged,
       lastFlash: false,
     };
-
-    return visual;
   }
 
   private drawEnemySilhouette(g: Graphics, type: EnemyTypeId): void {
@@ -584,7 +1144,6 @@ export class BoardRenderer {
 
     switch (type) {
       case 'ASH_SKITTER': {
-        // Compact sharp spiked orange dart/triangle (#FF9500)
         g.poly([0, -22, 9, -5, 0, -2, -9, -5]).fill({ color: PALETTE.skitterOrange });
         g.poly([0, -22, 0, -2, -9, -5]).fill({ color: 0xd96b00 });
         g.poly([0, -22, 9, -5, 0, -2, -9, -5]).stroke({
@@ -596,7 +1155,6 @@ export class BoardRenderer {
       }
 
       case 'IRON_HUSK': {
-        // Heavy wide square steel shield-block prism (#8D99AE)
         g.poly([-12, -22, 0, -27, 12, -22, 0, -17])
           .fill({ color: PALETTE.huskHighlight })
           .stroke({ width: 1.3, color: PALETTE.huskTrim });
@@ -606,7 +1164,6 @@ export class BoardRenderer {
         g.poly([0, -17, 12, -22, 12, -7, 0, -2])
           .fill({ color: PALETTE.huskSteel })
           .stroke({ width: 1.1, color: 0x2a3140 });
-        // Vertical armor plate rib
         g.poly([-4, -15, 4, -15, 4, -6, -4, -6]).stroke({
           width: 1.4,
           color: PALETTE.huskHighlight,
@@ -616,7 +1173,6 @@ export class BoardRenderer {
       }
 
       case 'AEGIS_WRAITH': {
-        // Hovering cyan crystal diamond (#00F5D4)
         g.poly([0, -30, 10, -16, 0, -4, -10, -16]).fill({ color: PALETTE.wraithCyan });
         g.poly([0, -30, 0, -4, -10, -16]).fill({ color: 0x00a896 });
         g.poly([0, -30, 10, -16, 0, -4, -10, -16]).stroke({
@@ -628,7 +1184,6 @@ export class BoardRenderer {
       }
 
       case 'VEIL_STALKER': {
-        // Sleek twin-bladed violet phantom (#9D4EDD)
         g.poly([0, -27, 8, -15, 11, -3, 3, -8, 0, -2, -3, -8, -11, -3, -8, -15])
           .fill({ color: PALETTE.stalkerViolet })
           .stroke({ width: 1.4, color: PALETTE.stalkerEyes });
@@ -637,22 +1192,17 @@ export class BoardRenderer {
       }
 
       case 'CINDER_BRUTE': {
-        // Broad horned crimson monolith (#FF3B30)
-        // Left & right horns
         g.poly([-11, -24, -17, -34, -6, -27]).fill({ color: 0xff9500 });
         g.poly([11, -24, 17, -34, 6, -27]).fill({ color: 0xff9500 });
-        // Hex torso
         g.poly([0, -31, 14, -22, 13, -6, 0, -1, -13, -6, -14, -22])
           .fill({ color: PALETTE.bruteCrimson })
           .stroke({ width: 1.6, color: 0xff8a80 });
         g.poly([0, -31, 0, -1, -13, -6, -14, -22]).fill({ color: 0xb81d17 });
-        // Obsidian chest plate
         g.poly([0, -22, 7, -16, 0, -8, -7, -16]).fill({ color: PALETTE.brutePlate });
         break;
       }
 
       case 'TITHE_WISP': {
-        // Small rapid gold-violet spark diamond (#E0A96D + #9D4EDD)
         g.poly([0, -21, 7, -13, 0, -5, -7, -13])
           .fill({ color: PALETTE.titheGold })
           .stroke({ width: 1.3, color: PALETTE.conduitViolet });
@@ -661,7 +1211,6 @@ export class BoardRenderer {
       }
 
       case 'GILDED_HUSK': {
-        // ~1.65x massive gilded obsidian juggernaut (#E0A96D & #1A1E29)
         g.poly([-20, -36, 0, -45, 20, -36, 0, -27])
           .fill({ color: PALETTE.titheGold })
           .stroke({ width: 1.8, color: 0xffe4b5 });
@@ -671,23 +1220,18 @@ export class BoardRenderer {
         g.poly([0, -27, 20, -36, 20, -12, 0, -3])
           .fill({ color: 0x2b2319 })
           .stroke({ width: 1.5, color: PALETTE.titheGold });
-        // Gilded core crest
         g.poly([0, -25, 7, -17, 0, -9, -7, -17]).fill({ color: PALETTE.titheGold });
         break;
       }
 
       case 'VEXED_WARDEN': {
-        // ~1.9x imposing crimson/violet cursed sovereign (#FF3B30, #9D4EDD)
-        // Crown spires
         g.poly([-16, -40, -22, -56, -8, -44]).fill({ color: PALETTE.conduitViolet });
         g.poly([16, -40, 22, -56, 8, -44]).fill({ color: PALETTE.conduitViolet });
         g.poly([0, -46, 5, -60, -5, -60]).fill({ color: PALETTE.bruteCrimson });
-        // Sovereign monolith body
         g.poly([0, -52, 22, -34, 18, -8, 0, -2, -18, -8, -22, -34])
           .fill({ color: PALETTE.bruteCrimson })
           .stroke({ width: 2, color: PALETTE.conduitViolet });
         g.poly([0, -52, 0, -2, -18, -8, -22, -34]).fill({ color: 0x6b1116 });
-        // Inner cursed violet core
         g.poly([0, -36, 9, -24, 0, -12, -9, -24])
           .fill({ color: PALETTE.conduitViolet })
           .stroke({ width: 1.4, color: PALETTE.wraithCyan });
@@ -716,16 +1260,17 @@ export class BoardRenderer {
     visual.root.zIndex =
       Math.round((interpX + interpY) * 1000) + (enemy.isBoss ? 25 : 10);
 
-    // Cloaked visibility: body fades to 0.32 while eyes remain bright on overlay
-    visual.body.alpha = enemy.cloaked ? 0.32 : 1.0;
+    if (enemy.cloaked) {
+      visual.body.alpha = enemy.revealedByTrueSight ? 0.85 : 0.32;
+    } else {
+      visual.body.alpha = 1.0;
+    }
 
     const isFlashing =
       enemy.lastDamagedTick >= 0 && currentTick - enemy.lastDamagedTick <= 4;
 
-    // Redraw dynamic overlay (shield rings, eyes, enrage aura, boss rotating runes, hit flash)
     this.drawDynamicOverlay(visual.overlay, enemy, elapsedSec, isFlashing);
 
-    // Redraw HP / Shield bars only when changed
     if (
       visual.lastHp !== enemy.hp ||
       visual.lastShield !== enemy.shield ||
@@ -750,13 +1295,19 @@ export class BoardRenderer {
   ): void {
     g.clear();
 
-    // VEIL_STALKER glowing violet eyes (always full brightness even when cloaked)
     if (enemy.type === 'VEIL_STALKER') {
       g.circle(-3, -18, 1.7).fill({ color: PALETTE.stalkerEyes });
       g.circle(3, -18, 1.7).fill({ color: PALETTE.stalkerEyes });
+
+      if (enemy.cloaked && enemy.revealedByTrueSight) {
+        g.ellipse(0, -14, 13, 15).stroke({
+          width: 1.5,
+          color: PALETTE.lanternMint,
+          alpha: 0.85,
+        });
+      }
     }
 
-    // AEGIS_WRAITH cyan shield aura while shield > 0
     if (enemy.type === 'AEGIS_WRAITH' && enemy.shield > 0) {
       const pulse = 0.55 + 0.35 * Math.sin(elapsedSec * 5.0);
       g.ellipse(0, -16, 15, 19).stroke({
@@ -766,7 +1317,26 @@ export class BoardRenderer {
       });
     }
 
-    // CINDER_BRUTE crimson enrage pulse
+    if (enemy.drenchedRemainingSec > 0) {
+      g.ellipse(0, 0, 12, 6).stroke({
+        width: 1.6,
+        color: PALETTE.tarSlate,
+        alpha: 0.85,
+      });
+    }
+
+    if (enemy.scorchRemainingSec > 0) {
+      const flicker = 0.5 + 0.5 * Math.sin(elapsedSec * 16 + enemy.distanceTraveled * 5);
+      g.circle(-5, -18 - flicker * 4, 2.0).fill({
+        color: PALETTE.skitterOrange,
+        alpha: 0.9,
+      });
+      g.circle(5, -14 - (1 - flicker) * 5, 1.8).fill({
+        color: PALETTE.skitterCore,
+        alpha: 0.85,
+      });
+    }
+
     if (enemy.type === 'CINDER_BRUTE' && enemy.enraged) {
       const pulse = 0.45 + 0.45 * Math.sin(elapsedSec * 11.0);
       g.ellipse(0, -14, 18, 10).stroke({
@@ -780,7 +1350,6 @@ export class BoardRenderer {
       });
     }
 
-    // GILDED_HUSK rotating golden rune ring
     if (enemy.type === 'GILDED_HUSK') {
       const angle = elapsedSec * 1.6;
       const pts: number[] = [];
@@ -791,7 +1360,6 @@ export class BoardRenderer {
       g.poly(pts).stroke({ width: 1.5, color: PALETTE.titheGold, alpha: 0.75 });
     }
 
-    // VEXED_WARDEN counter-rotating outer rune rings & shield halo
     if (enemy.type === 'VEXED_WARDEN') {
       const a1 = elapsedSec * 1.2;
       const a2 = -elapsedSec * 1.8;
@@ -844,7 +1412,6 @@ export class BoardRenderer {
 
     const hpRatio = Math.max(0, Math.min(1, enemy.hp / enemy.maxHp));
 
-    // HP bar
     g.rect(x0 - 1, baseY - 1, width + 2, height + 2)
       .fill({ color: PALETTE.barBg, alpha: 0.9 })
       .stroke({ width: 1, color: PALETTE.barBorder });
@@ -853,7 +1420,6 @@ export class BoardRenderer {
       g.rect(x0, baseY, width * hpRatio, height).fill({ color: PALETTE.hpBarFill });
     }
 
-    // Optional Shield bar stacked 3px above HP bar
     if (enemy.maxShield > 0) {
       const shieldRatio = Math.max(0, Math.min(1, enemy.shield / enemy.maxShield));
       const shieldY = baseY - (height + 3);
