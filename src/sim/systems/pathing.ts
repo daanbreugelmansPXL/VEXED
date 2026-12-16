@@ -6,6 +6,7 @@ import type {
   GridPoint,
   MapDefinition,
 } from '../state/types';
+import { BLOOD_HASTE_SPEED_MULT, recordContractLeak } from './contracts';
 
 export interface PathSample {
   x: number;
@@ -54,7 +55,10 @@ export function samplePathAtDistance(
   };
 }
 
-export function getEffectiveSpeed(enemy: EnemyEntity): number {
+export function getEffectiveSpeed(
+  enemy: EnemyEntity,
+  speedMultiplier = 1,
+): number {
   if (enemy.stunRemainingSec > 0) {
     return 0;
   }
@@ -69,7 +73,12 @@ export function getEffectiveSpeed(enemy: EnemyEntity): number {
     enemy.shackleRemainingSec > 0 ? 0.45 : 0,
   );
 
-  return enemy.baseSpeed * enrageMult * Math.max(0.1, 1 - slow);
+  return (
+    enemy.baseSpeed *
+    enrageMult *
+    Math.max(0.1, 1 - slow) *
+    speedMultiplier
+  );
 }
 
 const EXIT_EPSILON = 1e-9;
@@ -97,6 +106,8 @@ export function stepBoardPathing(
   if (totalLen <= 0) return events;
 
   const survivors: EnemyEntity[] = [];
+  const hasteMult =
+    board.activeContract?.id === 'BLOOD_HASTE' ? BLOOD_HASTE_SPEED_MULT : 1;
 
   for (const enemy of board.enemies) {
     const def = ENEMY_DEFINITIONS[enemy.type];
@@ -110,10 +121,14 @@ export function stepBoardPathing(
       enemy.shield < enemy.maxShield &&
       enemy.timeSinceDamaged >= def.shieldRegenDelaySec
     ) {
-      enemy.shield = Math.min(enemy.maxShield, enemy.shield + def.shieldRegenPerSec * dt);
+      const regenMult = enemy.inTarPool ? 0.5 : 1.0;
+      enemy.shield = Math.min(
+        enemy.maxShield,
+        enemy.shield + def.shieldRegenPerSec * regenMult * dt,
+      );
     }
 
-    enemy.distanceTraveled += getEffectiveSpeed(enemy) * dt;
+    enemy.distanceTraveled += getEffectiveSpeed(enemy, hasteMult) * dt;
 
     if (enemy.stunRemainingSec > 0) {
       survivors.push(enemy);
@@ -131,6 +146,8 @@ export function stepBoardPathing(
         remainingHp: board.hp,
         tick,
       });
+
+      events.push(...recordContractLeak(board, enemy.leakDamage, tick));
 
       if (board.hp <= 0 && board.status === 'PLAYING') {
         board.status = 'DEFEAT';

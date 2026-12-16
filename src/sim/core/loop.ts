@@ -2,6 +2,11 @@ import { MAX_WAVES } from '../data/waves';
 import { DEFAULT_MAP, getMapById } from '../data/maps';
 import type { BoardState, MatchState, SimSpeed } from '../state/types';
 import { stepBoardCombat } from '../systems/combat';
+import {
+  acceptContract,
+  dismissContracts,
+  stepBoardContracts,
+} from '../systems/contracts';
 import { debugSmiteEnemy } from '../systems/damage';
 import {
   ECO_INTERVAL_TICKS,
@@ -17,6 +22,7 @@ import {
   stepBoardPowers,
 } from '../systems/powers';
 import { placeTower, sellTower, setTowerTargeting } from '../systems/towers';
+import { evolveTower, upgradeTower } from '../systems/upgrades';
 import {
   PREP_DURATION_TICKS,
   checkVictoryCondition,
@@ -51,13 +57,28 @@ function createInitialBoard(boardIndex: number): BoardState {
     enemies: [],
     towers: [],
     projectiles: [],
+    zones: [],
     chemistryLinks: [],
     powerCooldowns: {
       OVER_VEX: 0,
       RIFT_SHACKLE: 0,
       CATACLYSM: 0,
     },
+    offeredContracts: [],
+    activeContract: null,
     spawnQueue: [],
+    stats: {
+      totalKills: 0,
+      vexedKills: 0,
+      maxEcoReached: 40,
+      chemistryProcs: 0,
+      contractsCompleted: 0,
+      contractsFullCleared: 0,
+      evolutionsUnlocked: 0,
+      powersUsed: 0,
+      totalDamageDealt: 0,
+      runDurationTicks: 0,
+    },
   };
 }
 
@@ -161,7 +182,7 @@ export class SimulationLoop {
         case 'CALL_WAVE_EARLY': {
           const board = this.state.boards[cmd.boardIndex ?? 0];
           if (board) {
-            events.push(...callWaveEarly(board, this.state.tick));
+            events.push(...callWaveEarly(board, this.state.tick, this.rng));
           }
           break;
         }
@@ -200,6 +221,38 @@ export class SimulationLoop {
                 this.state.tick,
               ),
             );
+          }
+          break;
+        }
+        case 'UPGRADE_TOWER': {
+          const board = this.state.boards[cmd.boardIndex ?? 0];
+          if (board) {
+            events.push(
+              ...upgradeTower(board, cmd.towerId, cmd.path, this.state.tick),
+            );
+          }
+          break;
+        }
+        case 'EVOLVE_TOWER': {
+          const board = this.state.boards[cmd.boardIndex ?? 0];
+          if (board) {
+            events.push(...evolveTower(board, cmd.towerId, this.state.tick));
+          }
+          break;
+        }
+        case 'ACCEPT_CONTRACT': {
+          const board = this.state.boards[cmd.boardIndex ?? 0];
+          if (board) {
+            events.push(
+              ...acceptContract(board, cmd.contractId, this.state.tick),
+            );
+          }
+          break;
+        }
+        case 'DISMISS_CONTRACTS': {
+          const board = this.state.boards[cmd.boardIndex ?? 0];
+          if (board) {
+            dismissContracts(board);
           }
           break;
         }
@@ -243,10 +296,14 @@ export class SimulationLoop {
 
     for (const board of this.state.boards) {
       const map = getMapById(board.mapId);
-      events.push(...stepBoardWaves(board, map, this.state.tick));
+      events.push(...stepBoardWaves(board, map, this.state.tick, this.rng));
+      if (board.status === 'PLAYING') {
+        board.stats.runDurationTicks += 1;
+      }
       events.push(...stepBoardCombat(board, map, DT, this.state.tick));
       events.push(...stepBoardPathing(board, map, DT, this.state.tick));
       events.push(...stepBoardEconomy(board, this.state.tick));
+      events.push(...stepBoardContracts(board, this.state.tick));
       stepBoardPowers(board);
       events.push(...checkVictoryCondition(board, this.state.tick));
     }

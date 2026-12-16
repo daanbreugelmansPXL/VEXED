@@ -1,4 +1,6 @@
+import type { HexContractId } from '../data/contracts';
 import type { TowerTypeId } from '../data/towers';
+import type { UpgradePath } from '../data/upgrades';
 import type { SimSpeed, TargetingMode } from '../state/types';
 
 export type Command =
@@ -22,6 +24,19 @@ export type Command =
       towerId: string;
       targeting: TargetingMode;
     }
+  | {
+      type: 'UPGRADE_TOWER';
+      boardIndex?: number;
+      towerId: string;
+      path: UpgradePath;
+    }
+  | { type: 'EVOLVE_TOWER'; boardIndex?: number; towerId: string }
+  | {
+      type: 'ACCEPT_CONTRACT';
+      boardIndex?: number;
+      contractId: HexContractId;
+    }
+  | { type: 'DISMISS_CONTRACTS'; boardIndex?: number }
   | {
       type: 'ACTIVATE_POWER';
       boardIndex?: number;

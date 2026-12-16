@@ -5,6 +5,7 @@ import { ECO_INTERVAL_TICKS, TITHE_COOLDOWN_TICKS } from '../sim/systems/economy
 import styles from './Hud.module.css';
 
 export interface HudProps {
+  seed: number;
   tick: number;
   status: BoardStatus;
   currentWave: number;
@@ -23,12 +24,13 @@ export interface HudProps {
   earlyCallBonusCash: number;
   paused: boolean;
   speed: SimSpeed;
+  muted: boolean;
   hoveredTile: HoveredTile | null;
   onTriggerTithe: () => void;
   onCallWaveEarly: () => void;
   onTogglePause: () => void;
   onToggleSpeed: () => void;
-  onRestart: () => void;
+  onToggleMute: () => void;
 }
 
 function formatClock(ticks: number): string {
@@ -58,6 +60,7 @@ function tagClass(tag: WavePreviewTag): string {
 }
 
 export function Hud({
+  seed,
   tick,
   status,
   currentWave,
@@ -76,12 +79,13 @@ export function Hud({
   earlyCallBonusCash,
   paused,
   speed,
+  muted,
   hoveredTile,
   onTriggerTithe,
   onCallWaveEarly,
   onTogglePause,
   onToggleSpeed,
-  onRestart,
+  onToggleMute,
 }: HudProps) {
   const isBuildable =
     hoveredTile !== null &&
@@ -138,6 +142,7 @@ export function Hud({
                 </>
               )}
               <span className={styles.tickSmall}>T{tick}</span>
+              <span className={styles.seedBadge}>#{seed}</span>
             </div>
           </div>
 
@@ -250,6 +255,19 @@ export function Hud({
             >
               <span className={styles.btnContent}>{speed}×</span>
             </button>
+
+            <button
+              type="button"
+              className={`${styles.btn} ${muted ? styles.btnMuted : ''}`}
+              onClick={onToggleMute}
+              aria-pressed={muted}
+              title="Toggle procedural audio [M]"
+            >
+              <span className={styles.btnContent}>
+                <span>{muted ? 'MUTED' : 'SFX'}</span>
+                <span className={styles.keyHint}>M</span>
+              </span>
+            </button>
           </div>
         </div>
 
@@ -278,39 +296,6 @@ export function Hud({
           })}
         </div>
       </header>
-
-      {status === 'VICTORY' || status === 'DEFEAT' ? (
-        <div className={styles.bannerBackdrop} role="dialog" aria-modal="true">
-          <div
-            className={`${styles.bannerCard} ${
-              status === 'VICTORY' ? styles.bannerVictory : styles.bannerDefeat
-            }`}
-          >
-            <h2
-              className={`${styles.bannerTitle} ${
-                status === 'VICTORY'
-                  ? styles.bannerVictoryTitle
-                  : styles.bannerDefeatTitle
-              }`}
-            >
-              {status === 'VICTORY'
-                ? 'SANCTUM HELD — VICTORY'
-                : 'SANCTUM BREACHED — DEFEAT'}
-            </h2>
-            <div className={styles.bannerStats}>
-              <span>
-                WAVE {currentWave}/{maxWaves}
-              </span>
-              <span>HP {hp}/{maxHp}</span>
-              <span>ECO +{eco}</span>
-              <span>TICK {tick}</span>
-            </div>
-            <button type="button" className={styles.restartBtn} onClick={onRestart}>
-              RESTART MATCH
-            </button>
-          </div>
-        </div>
-      ) : null}
 
       <footer className={styles.bottomBar}>
         <div className={styles.bottomBadges}>

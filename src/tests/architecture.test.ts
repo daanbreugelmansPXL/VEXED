@@ -31,6 +31,8 @@ describe('Architecture isolation (src/sim/)', () => {
       { label: 'document reference', regex: /\bdocument\b/ },
       { label: 'Math.random', regex: /\bMath\.random\b/ },
       { label: 'Date.now', regex: /\bDate\.now\b/ },
+      { label: 'AudioContext', regex: /\bAudioContext\b/ },
+      { label: 'webkitAudioContext', regex: /\bwebkitAudioContext\b/ },
     ];
 
     for (const file of files) {

@@ -77,6 +77,12 @@ export function placeTower(
     pathA: 0,
     pathB: 0,
     evolved: false,
+    evoProgress: 0,
+    shotCount: 0,
+    focusTargetId: null,
+    focusStacks: 0,
+    siphonKillCounter: 0,
+    evoPulseCooldownTicks: 0,
   };
 
   board.towers.push(tower);

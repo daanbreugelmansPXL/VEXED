@@ -1,8 +1,19 @@
 import type { ChemistryKind } from '../data/chemistry';
+import type { HexContractId } from '../data/contracts';
 import type { EnemyTypeId } from '../data/enemies';
 import type { VexPowerId } from '../data/powers';
 import type { TowerAttackKind, TowerTypeId } from '../data/towers';
+import type { UpgradePath } from '../data/upgrades';
 import type { GridPoint, SimSpeed, TargetingMode } from '../state/types';
+
+export type ContractOutcome = 'FULL' | 'PARTIAL' | 'BROKEN';
+
+export type GroundPulseKind =
+  | 'CALDERA'
+  | 'PHAROS'
+  | 'AEGIS_BREAK'
+  | 'ASHEN_NOVA'
+  | 'MINI_CATACLYSM';
 
 export type SimEvent =
   | { type: 'TICK_ADVANCED'; tick: number }
@@ -63,6 +74,25 @@ export type SimEvent =
       tick: number;
     }
   | {
+      type: 'TOWER_UPGRADED';
+      boardIndex: number;
+      towerId: string;
+      path: UpgradePath;
+      newTier: number;
+      cost: number;
+      tick: number;
+    }
+  | {
+      type: 'TOWER_EVOLVED';
+      boardIndex: number;
+      towerId: string;
+      towerType: TowerTypeId;
+      gx: number;
+      gy: number;
+      cost: number;
+      tick: number;
+    }
+  | {
       type: 'TOWER_DISABLED';
       boardIndex: number;
       towerId: string;
@@ -94,6 +124,16 @@ export type SimEvent =
       x: number;
       y: number;
       radius: number;
+      tick: number;
+    }
+  | {
+      type: 'GROUND_PULSE';
+      boardIndex: number;
+      kind: GroundPulseKind;
+      x: number;
+      y: number;
+      radius: number;
+      colorHex: string;
       tick: number;
     }
   | {
@@ -135,6 +175,29 @@ export type SimEvent =
       tick: number;
     }
   | {
+      type: 'CONTRACTS_OFFERED';
+      boardIndex: number;
+      wave: number;
+      contracts: HexContractId[];
+      tick: number;
+    }
+  | {
+      type: 'CONTRACT_ACCEPTED';
+      boardIndex: number;
+      contractId: HexContractId;
+      tick: number;
+    }
+  | {
+      type: 'CONTRACT_RESOLVED';
+      boardIndex: number;
+      contractId: HexContractId;
+      outcome: ContractOutcome;
+      ecoGain: number;
+      cashGain: number;
+      vexGain: number;
+      tick: number;
+    }
+  | {
       type: 'ENEMY_SPAWNED';
       boardIndex: number;
       enemyId: string;
@@ -145,6 +208,8 @@ export type SimEvent =
       type: 'ENEMY_DAMAGED';
       boardIndex: number;
       enemyId: string;
+      x: number;
+      y: number;
       shieldDamage: number;
       hpDamage: number;
       isVexCrit: boolean;
@@ -175,6 +240,8 @@ export type SimEvent =
       boardIndex: number;
       enemyId: string;
       enemyType: EnemyTypeId;
+      x: number;
+      y: number;
       bounty: number;
       vexGain: number;
       tick: number;

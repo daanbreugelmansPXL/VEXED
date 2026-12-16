@@ -4,6 +4,7 @@ import { getChemistryDefinition } from '../sim/data/chemistry';
 import type { EnemyTypeId } from '../sim/data/enemies';
 import { getTileType } from '../sim/data/maps';
 import { TOWER_DEFINITIONS, type TowerTypeId } from '../sim/data/towers';
+import { TOWER_UPGRADE_TREES } from '../sim/data/upgrades';
 import type {
   BoardState,
   EnemyEntity,
@@ -23,6 +24,10 @@ import {
 } from '../sim/systems/powers';
 import { canPlaceTower } from '../sim/systems/towers';
 import {
+  getEffectiveTowerRange,
+  getSovereignAllyId,
+} from '../sim/systems/upgrades';
+import {
   IDENTITY_CAMERA,
   PATH_RECESS,
   PILLAR_HEIGHT,
@@ -36,6 +41,8 @@ import {
   type IsoCamera,
   type IsoPoint,
 } from './iso/projection';
+import { FloatingTextLayer } from './juice/FloatingTextLayer';
+import { ParticleLayer } from './juice/ParticleLayer';
 
 export const PALETTE = {
   bg: 0x0d0f14,
@@ -298,6 +305,27 @@ function getTowerMuzzleYOffset(type: TowerTypeId): number {
   }
 }
 
+function getEnemyJuiceColor(type: EnemyTypeId): number {
+  switch (type) {
+    case 'ASH_SKITTER':
+      return PALETTE.skitterOrange;
+    case 'IRON_HUSK':
+      return PALETTE.huskSteel;
+    case 'AEGIS_WRAITH':
+      return PALETTE.wraithCyan;
+    case 'VEIL_STALKER':
+      return PALETTE.stalkerViolet;
+    case 'CINDER_BRUTE':
+      return PALETTE.bruteCrimson;
+    case 'TITHE_WISP':
+      return PALETTE.titheGold;
+    case 'GILDED_HUSK':
+      return PALETTE.titheGold;
+    case 'VEXED_WARDEN':
+      return PALETTE.bruteCrimson;
+  }
+}
+
 export class BoardRenderer {
   private readonly map: MapDefinition;
   private readonly boardContainer = new Container();
@@ -305,11 +333,14 @@ export class BoardRenderer {
   private readonly terrainLayer = new Graphics();
   private readonly conduitPulseLayer = new Graphics();
   private readonly portalLayer = new Graphics();
+  private readonly groundZoneLayer = new Graphics();
   private readonly rangeOverlayLayer = new Graphics();
   private readonly chemistryLayer = new Graphics();
   private readonly hoverTerrainLayer = new Graphics();
   private readonly entityLayer = new Container();
   private readonly vfxLayer = new Graphics();
+  private readonly particleLayer = new ParticleLayer();
+  private readonly floatingTextLayer = new FloatingTextLayer();
   private readonly hoverElevatedLayer = new Graphics();
 
   private readonly enemyVisuals = new Map<string, EnemyVisual>();
@@ -328,6 +359,7 @@ export class BoardRenderer {
   private powerTargetMode: PowerTargetMode = null;
   private viewportWidth = 1280;
   private viewportHeight = 720;
+  private shakeIntensity = 0;
 
   constructor(stage: Container, map: MapDefinition) {
     this.map = map;
@@ -355,11 +387,14 @@ export class BoardRenderer {
       this.terrainLayer,
       this.conduitPulseLayer,
       this.portalLayer,
+      this.groundZoneLayer,
       this.rangeOverlayLayer,
       this.chemistryLayer,
       this.hoverTerrainLayer,
       this.entityLayer,
       this.vfxLayer,
+      this.particleLayer,
+      this.floatingTextLayer,
       this.hoverElevatedLayer,
       this.previewLabelText,
     );
@@ -397,8 +432,22 @@ export class BoardRenderer {
     this.powerTargetMode = mode;
   }
 
+  private addShake(amount: number): void {
+    this.shakeIntensity = Math.min(7, Math.max(this.shakeIntensity, amount));
+  }
+
   ingestEvents(events: readonly SimEvent[]): void {
     for (const ev of events) {
+      if (ev.type === 'MATCH_RESTARTED') {
+        this.activeVfx.length = 0;
+        this.procFlashTimers.clear();
+        this.particleLayer.clearAll();
+        this.floatingTextLayer.clear();
+        this.shakeIntensity = 0;
+        this.boardContainer.position.set(this.camera.originX, this.camera.originY);
+        continue;
+      }
+
       if (ev.type === 'TOWER_FIRED') {
         if (ev.attackKind === 'INSTANT_BEAM' && ev.points[0]) {
           this.activeVfx.push({
@@ -459,8 +508,27 @@ export class BoardRenderer {
           age: 0,
           duration: 0.3,
         });
+        const pos = gridToIso(ev.x, ev.y, IDENTITY_CAMERA);
+        this.particleLayer.spawnBurst({
+          x: pos.x,
+          y: pos.y - 12,
+          count: 10,
+          colors: [PALETTE.conduitViolet, PALETTE.stalkerEyes],
+          speedMin: 60,
+          speedMax: 145,
+        });
+        this.addShake(1.8);
       } else if (ev.type === 'CHEMISTRY_PROC') {
         this.procFlashTimers.set(ev.linkId, 0.3);
+        const procPos = gridToIso(ev.origin.x, ev.origin.y, IDENTITY_CAMERA);
+        this.particleLayer.spawnBurst({
+          x: procPos.x,
+          y: procPos.y - 10,
+          count: 8,
+          colors: [PALETTE.conduitCyan, PALETTE.skitterOrange],
+          speedMin: 50,
+          speedMax: 120,
+        });
 
         if (ev.kind === 'IGNITE_OIL') {
           this.activeVfx.push({
@@ -521,7 +589,138 @@ export class BoardRenderer {
             age: 0,
             duration: 0.4,
           });
+          this.addShake(6.5);
+        } else if (ev.power === 'CATACLYSM') {
+          this.addShake(6.5);
         }
+      } else if (ev.type === 'GROUND_PULSE') {
+        const pulseColor = Number.parseInt(ev.colorHex.slice(1), 16);
+        this.activeVfx.push({
+          kind: 'SPLASH',
+          x: ev.x,
+          y: ev.y,
+          radius: ev.radius,
+          color: Number.isNaN(pulseColor) ? PALETTE.conduitCyan : pulseColor,
+          age: 0,
+          duration: 0.34,
+        });
+      } else if (ev.type === 'ENEMY_DAMAGED') {
+        const total = ev.shieldDamage + ev.hpDamage;
+        const pos = gridToIso(ev.x, ev.y, IDENTITY_CAMERA);
+        const jitterX = (((ev.tick * 37 + Math.round(total * 13)) % 17) - 8) * 1.1;
+        if (ev.isVexCrit && total >= 6) {
+          this.floatingTextLayer.spawn({
+            text: `${Math.round(total)}!`,
+            x: pos.x + jitterX,
+            y: pos.y - 28,
+            color: PALETTE.conduitViolet,
+            strokeColor: 0xe9d5ff,
+            fontSize: 15,
+            popScale: 1.42,
+            duration: 0.72,
+            vy: -32,
+          });
+        } else if (!ev.isVexCrit && total >= 40) {
+          this.floatingTextLayer.spawn({
+            text: `${Math.round(total)}`,
+            x: pos.x + jitterX,
+            y: pos.y - 24,
+            color: total >= 80 ? PALETTE.bruteCrimson : PALETTE.skitterOrange,
+            strokeColor: 0x0d0f14,
+            fontSize: 13,
+            popScale: 1.24,
+            duration: 0.65,
+            vy: -26,
+          });
+        }
+      } else if (ev.type === 'ENEMY_KILLED') {
+        const pos = gridToIso(ev.x, ev.y, IDENTITY_CAMERA);
+        const isBoss =
+          ev.enemyType === 'GILDED_HUSK' || ev.enemyType === 'VEXED_WARDEN';
+        this.particleLayer.spawnBurst({
+          x: pos.x,
+          y: pos.y - 12,
+          count: isBoss ? 16 : 8,
+          colors: [getEnemyJuiceColor(ev.enemyType), 0xf3f6fc],
+          speedMin: isBoss ? 70 : 45,
+          speedMax: isBoss ? 170 : 120,
+          sizeMin: isBoss ? 3.5 : 2.5,
+          sizeMax: isBoss ? 7.0 : 5.0,
+        });
+        if (ev.bounty >= 10) {
+          this.floatingTextLayer.spawn({
+            text: `+${ev.bounty}g`,
+            x: pos.x,
+            y: pos.y - 34,
+            color: PALETTE.titheGold,
+            strokeColor: 0x0d0f14,
+            fontSize: 13,
+            popScale: 1.22,
+            duration: 0.8,
+            vy: -28,
+          });
+        }
+        if (isBoss) {
+          this.addShake(6.5);
+        }
+      } else if (ev.type === 'ECO_TICK') {
+        const pos = gridToIso(this.map.exit.x, this.map.exit.y, IDENTITY_CAMERA);
+        this.floatingTextLayer.spawn({
+          text: `+${ev.amount} ECO`,
+          x: pos.x,
+          y: pos.y - 32,
+          color: PALETTE.titheGold,
+          strokeColor: 0x0d0f14,
+          fontSize: 14,
+          popScale: 1.3,
+          duration: 0.95,
+          vy: -24,
+        });
+      } else if (ev.type === 'TOWER_EVOLVED') {
+        const pos = gridToIso(ev.gx, ev.gy, IDENTITY_CAMERA);
+        this.floatingTextLayer.spawn({
+          text: 'EVOLVED!',
+          x: pos.x,
+          y: pos.y - 44,
+          color: PALETTE.conduitCyan,
+          strokeColor: PALETTE.conduitViolet,
+          fontSize: 15,
+          popScale: 1.5,
+          duration: 1.05,
+          vy: -26,
+        });
+        this.particleLayer.spawnBurst({
+          x: pos.x,
+          y: pos.y - 14,
+          count: 18,
+          colors: [PALETTE.titheGold, PALETTE.conduitViolet, PALETTE.conduitCyan],
+          speedMin: 80,
+          speedMax: 155,
+          lifeMin: 0.38,
+          lifeMax: 0.65,
+          ring: true,
+        });
+        this.addShake(5.0);
+      } else if (ev.type === 'CONTRACT_RESOLVED') {
+        const pos = gridToIso(5.5, 1.5, IDENTITY_CAMERA);
+        this.floatingTextLayer.spawn({
+          text:
+            ev.outcome === 'BROKEN'
+              ? 'CONTRACT BROKEN'
+              : `CONTRACT CLEAR +${ev.ecoGain} ECO`,
+          x: pos.x,
+          y: pos.y - 26,
+          color: ev.outcome === 'BROKEN' ? PALETTE.bruteCrimson : PALETTE.conduitCyan,
+          strokeColor: 0x0d0f14,
+          fontSize: 15,
+          popScale: 1.35,
+          duration: 1.25,
+          vy: -20,
+        });
+      } else if (ev.type === 'ENEMY_LEAKED') {
+        this.addShake(3.5);
+      } else if (ev.type === 'BOSS_THRESHOLD_TRIGGERED') {
+        this.addShake(5.0);
       }
     }
   }
@@ -587,13 +786,34 @@ export class BoardRenderer {
     currentTick = 0,
     dtSec = 1 / 60,
   ): void {
+    if (this.shakeIntensity > 0) {
+      const ox =
+        Math.sin(elapsedVisualSec * 67) * this.shakeIntensity +
+        Math.cos(elapsedVisualSec * 41) * this.shakeIntensity * 0.45;
+      const oy =
+        Math.cos(elapsedVisualSec * 59) * this.shakeIntensity * 0.85 +
+        Math.sin(elapsedVisualSec * 47) * this.shakeIntensity * 0.35;
+      this.boardContainer.position.set(
+        this.camera.originX + ox,
+        this.camera.originY + oy,
+      );
+      this.shakeIntensity *= Math.exp(-16 * Math.max(0, dtSec));
+      if (this.shakeIntensity < 0.15) {
+        this.shakeIntensity = 0;
+        this.boardContainer.position.set(this.camera.originX, this.camera.originY);
+      }
+    }
+
     this.drawDynamicConduits(elapsedVisualSec);
     this.drawDynamicPortals(elapsedVisualSec);
+    this.drawGroundZones(board, elapsedVisualSec);
     this.drawRangeAndPreview(board, elapsedVisualSec);
     this.drawChemistryTethers(board, elapsedVisualSec, dtSec);
     this.syncTowers(board, elapsedVisualSec, currentTick);
     this.syncEnemies(board, alpha, elapsedVisualSec, currentTick);
     this.drawVfxAndProjectiles(board, alpha, dtSec);
+    this.particleLayer.update(dtSec);
+    this.floatingTextLayer.update(dtSec);
   }
 
   destroy(): void {
@@ -601,7 +821,46 @@ export class BoardRenderer {
     this.towerVisuals.clear();
     this.activeVfx.length = 0;
     this.procFlashTimers.clear();
+    this.particleLayer.clearAll();
+    this.floatingTextLayer.clear();
     this.boardContainer.destroy({ children: true });
+  }
+
+  private drawGroundZones(board: BoardState, elapsedSec: number): void {
+    this.groundZoneLayer.clear();
+    if (board.zones.length === 0) return;
+
+    for (const zone of board.zones) {
+      const c = gridToIso(zone.x, zone.y, IDENTITY_CAMERA);
+      const rx = zone.radius * HALF_W * Math.SQRT2;
+      const ry = zone.radius * HALF_H * Math.SQRT2;
+      const fade = Math.min(1, zone.remainingSec / 0.6);
+      const pulse = 0.5 + 0.5 * Math.sin(elapsedSec * 7 + zone.x + zone.y);
+
+      if (zone.kind === 'SLAG_FIRE') {
+        this.groundZoneLayer
+          .ellipse(c.x, c.y + PATH_RECESS, rx, ry)
+          .fill({ color: PALETTE.skitterOrange, alpha: (0.2 + 0.08 * pulse) * fade })
+          .stroke({ width: 1.8, color: PALETTE.bruteCrimson, alpha: 0.85 * fade });
+        this.groundZoneLayer
+          .ellipse(c.x, c.y + PATH_RECESS, rx * 0.55, ry * 0.55)
+          .fill({ color: PALETTE.bruteCrimson, alpha: 0.25 * fade });
+      } else if (zone.kind === 'TAR_POOL') {
+        this.groundZoneLayer
+          .ellipse(c.x, c.y + PATH_RECESS, rx, ry)
+          .fill({ color: 0x241936, alpha: 0.55 * fade })
+          .stroke({ width: 1.8, color: PALETTE.tarSlate, alpha: 0.85 * fade });
+        this.groundZoneLayer
+          .circle(c.x - rx * 0.25, c.y + PATH_RECESS, 2.5 + pulse * 1.2)
+          .fill({ color: PALETTE.conduitViolet, alpha: 0.5 * fade });
+      } else {
+        // RIFT_TRAIL
+        this.groundZoneLayer
+          .ellipse(c.x, c.y + PATH_RECESS, rx, ry)
+          .fill({ color: PALETTE.conduitCyan, alpha: (0.18 + 0.08 * pulse) * fade })
+          .stroke({ width: 1.8, color: PALETTE.conduitViolet, alpha: 0.9 * fade });
+      }
+    }
   }
 
   private drawIsoRangeEllipse(
@@ -684,6 +943,27 @@ export class BoardRenderer {
       this.chemistryLayer
         .circle(mx, my, flash > 0 ? 4.5 : 2.6)
         .fill({ color: link.hasConduit ? PALETTE.conduitCyan : baseColor, alpha });
+    }
+
+    // Sovereign Rift Evo permanent purple tether
+    for (const tower of board.towers) {
+      if (tower.type !== 'HEX_CONDUIT' || !tower.evolved) continue;
+      const allyId = getSovereignAllyId(board, tower);
+      if (!allyId) continue;
+      const ally = board.towers.find((t) => t.id === allyId);
+      if (!ally) continue;
+
+      const pA = gridToIso(tower.gx, tower.gy, IDENTITY_CAMERA);
+      const pB = gridToIso(ally.gx, ally.gy, IDENTITY_CAMERA);
+      const pulse = 0.5 + 0.5 * Math.sin(elapsedSec * 7.5);
+      this.chemistryLayer
+        .moveTo(pA.x, pA.y - 26)
+        .lineTo(pB.x, pB.y - 18)
+        .stroke({ width: 2.6, color: PALETTE.conduitViolet, alpha: 0.65 + 0.3 * pulse });
+      this.chemistryLayer
+        .moveTo(pA.x, pA.y - 26)
+        .lineTo(pB.x, pB.y - 18)
+        .stroke({ width: 1.0, color: PALETTE.stalkerEyes, alpha: 0.85 });
     }
 
     // Pre-placement Chemistry preview lines + label
@@ -777,7 +1057,6 @@ export class BoardRenderer {
     if (this.selectedTowerId) {
       const selected = board.towers.find((t) => t.id === this.selectedTowerId);
       if (selected) {
-        const def = TOWER_DEFINITIONS[selected.type];
         const accent = getTowerAccentColor(selected.type);
         const center = gridToIso(selected.gx, selected.gy, IDENTITY_CAMERA);
 
@@ -789,7 +1068,7 @@ export class BoardRenderer {
           this.rangeOverlayLayer,
           selected.gx,
           selected.gy,
-          def.range,
+          getEffectiveTowerRange(selected),
           accent,
           0.08,
           0.65,
@@ -1022,6 +1301,47 @@ export class BoardRenderer {
     }
 
     visual.turret.alpha = 1.0;
+    visual.turret.scale.set(tower.evolved ? 1.18 : 1.0);
+
+    // Tier pips on plinth (Path A gold left, Path B cyan right)
+    for (let i = 0; i < tower.pathA; i += 1) {
+      visual.overlay
+        .circle(-16 + i * 6, 4 + i * 3, 2.3)
+        .fill({ color: PALETTE.titheGold })
+        .stroke({ width: 0.8, color: 0x0d0f14 });
+    }
+    for (let i = 0; i < tower.pathB; i += 1) {
+      visual.overlay
+        .circle(16 - i * 6, 4 + i * 3, 2.3)
+        .fill({ color: PALETTE.conduitCyan })
+        .stroke({ width: 0.8, color: 0x0d0f14 });
+    }
+
+    // Evolved radiant crown/base aura or Evo-ready pulse
+    const evoTarget = TOWER_UPGRADE_TREES[tower.type].evoTarget;
+    if (tower.evolved) {
+      const pulse = 0.5 + 0.5 * Math.sin(elapsedSec * 5.0);
+      visual.overlay
+        .poly(tileDiamondPoints(0, 0, 0.88))
+        .stroke({
+          width: 2.0,
+          color: PALETTE.conduitViolet,
+          alpha: 0.65 + 0.35 * pulse,
+        });
+      visual.overlay
+        .poly([0, -47, 5, -42, 0, -37, -5, -42])
+        .fill({ color: PALETTE.conduitCyan, alpha: 0.85 })
+        .stroke({ width: 1.0, color: 0xffffff });
+    } else if (tower.evoProgress >= evoTarget) {
+      const pulse = 0.5 + 0.5 * Math.sin(elapsedSec * 6.5);
+      visual.overlay
+        .poly(tileDiamondPoints(0, 0, 0.86))
+        .stroke({
+          width: 2.0,
+          color: PALETTE.conduitCyan,
+          alpha: 0.45 + 0.55 * pulse,
+        });
+    }
 
     if (tower.overVexTicks > 0) {
       const pulse = 0.5 + 0.5 * Math.sin(elapsedSec * 16);

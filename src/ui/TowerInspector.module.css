@@ -3,13 +3,15 @@
   right: 18px;
   top: 122px;
   z-index: 12;
-  width: 248px;
+  width: 280px;
+  max-height: calc(100vh - 220px);
+  overflow-y: auto;
   background: rgba(17, 20, 28, 0.95);
   border: 1px solid #2a3042;
   padding: 12px 14px;
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  gap: 10px;
   pointer-events: auto;
   clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
 }
@@ -242,4 +244,173 @@
   color: #9aa6c4;
   border: 1px solid #353f57;
   padding: 1px 5px;
+}
+
+.upgradePaths {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.upgradeCard {
+  background: #11141c;
+  border: 1px solid #262d3f;
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.upgradeTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.pathLabel {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #9aa6c4;
+}
+
+.pips {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pip {
+  width: 8px;
+  height: 8px;
+  border: 1px solid #353f57;
+  background: #0d0f14;
+}
+
+.pipActiveA {
+  background: #e0a96d;
+  border-color: #ffe0b5;
+}
+
+.pipActiveB {
+  background: #00f5d4;
+  border-color: #b8fff4;
+}
+
+.upgradeName {
+  font-size: 11px;
+  font-weight: 700;
+  color: #f3f6fc;
+}
+
+.upgradeDesc {
+  font-size: 10px;
+  line-height: 1.3;
+  color: #8f9bb8;
+}
+
+.upgradeBtn {
+  appearance: none;
+  margin-top: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #1a202e;
+  border: 1px solid #353f57;
+  color: #e6eaf2;
+  padding: 4px 8px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.upgradeBtn:hover:not(:disabled) {
+  border-color: #00f5d4;
+  background: #222a3d;
+}
+
+.upgradeBtn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.upgradeCost {
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  color: #e0a96d;
+}
+
+.evoCard {
+  background: #12111d;
+  border: 1px solid #49326b;
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.evoHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.evoTitle {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #d6a4ff;
+}
+
+.evoProgressText {
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 10px;
+  color: #9aa6c4;
+}
+
+.evoTrack {
+  width: 100%;
+  height: 4px;
+  background: #0d0f14;
+  border: 1px solid #2b2140;
+}
+
+.evoFill {
+  height: 100%;
+  background: linear-gradient(90deg, #9d4edd 0%, #00f5d4 100%);
+}
+
+.evoBtn {
+  appearance: none;
+  background: rgba(157, 78, 221, 0.24);
+  border: 1px solid #00f5d4;
+  color: #f3f6fc;
+  padding: 5px 8px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.evoBtn:hover:not(:disabled) {
+  background: rgba(0, 245, 212, 0.22);
+}
+
+.evoBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  border-color: #49326b;
+}
+
+.evoActiveBadge {
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-size: 10px;
+  font-weight: 800;
+  color: #00f5d4;
+  letter-spacing: 0.1em;
 }

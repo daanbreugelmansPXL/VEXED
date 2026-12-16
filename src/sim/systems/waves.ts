@@ -1,4 +1,5 @@
 import type { SimEvent } from '../core/events';
+import type { SeededRNG } from '../core/rng';
 import {
   ENEMY_DEFINITIONS,
   type EnemyTypeId,
@@ -6,6 +7,11 @@ import {
 } from '../data/enemies';
 import { MAX_WAVES, getWaveDefinition } from '../data/waves';
 import type { BoardState, EnemyEntity, MapDefinition } from '../state/types';
+import {
+  applyVeilOfAshToEnemy,
+  offerContractsForWave,
+  resolveActiveContract,
+} from './contracts';
 import { samplePathAtDistance } from './pathing';
 
 export const PREP_DURATION_TICKS = 8 * 60; // 480 ticks (8s)
@@ -69,10 +75,29 @@ export function spawnEnemyOnBoard(
     hellfireSourceTowerId: null,
     drenchedRemainingSec: 0,
     drenchedSlowFactor: 0,
+    drenchedDamageAmp: 0,
+    drenchedBonusCash: 0,
+    drenchedVexSpreadBonus: 0,
+    armorShredRemainingSec: 0,
+    armorShredAmount: 0,
+    revealedCritAmp: 0,
+    ruptureRemainingSec: 0,
+    ruptureBaseDps: 0,
+    ruptureDoubleOnFast: false,
+    ruptureSourceTowerId: null,
+    scorchCanVexCrit: false,
+    riftDynamoMarked: false,
+    slowedByTowerIds: [],
+    uncloakedByTowerIds: [],
+    inTarPool: false,
     timeSinceDamaged: 0,
     lastDamagedTick: -999,
     triggeredThresholds: [],
   };
+
+  if (board.activeContract?.id === 'VEIL_OF_ASH') {
+    applyVeilOfAshToEnemy(enemy);
+  }
 
   board.enemies.push(enemy);
 
@@ -119,6 +144,7 @@ export function startWave(
   board: BoardState,
   waveNumber: number,
   currentTick: number,
+  rng?: SeededRNG,
 ): SimEvent[] {
   const clampedWave = Math.min(MAX_WAVES, Math.max(1, waveNumber));
   board.status = 'PLAYING';
@@ -127,6 +153,8 @@ export function startWave(
 
   scheduleWaveSpawns(board, clampedWave, currentTick);
 
+  const offerEvents = offerContractsForWave(board, clampedWave, rng, currentTick);
+
   return [
     {
       type: 'WAVE_STARTED',
@@ -134,6 +162,7 @@ export function startWave(
       wave: clampedWave,
       tick: currentTick,
     },
+    ...offerEvents,
   ];
 }
 
@@ -168,8 +197,16 @@ export function checkVictoryCondition(board: BoardState, currentTick: number): S
     board.enemies.length === 0 &&
     board.hp > 0
   ) {
+    const contractEvents = board.activeContract
+      ? resolveActiveContract(
+          board,
+          board.activeContract.leaksTaken === 0 ? 'FULL' : 'PARTIAL',
+          currentTick,
+        )
+      : [];
     board.status = 'VICTORY';
     return [
+      ...contractEvents,
       {
         type: 'MATCH_ENDED',
         boardIndex: board.boardIndex,
@@ -185,6 +222,7 @@ export function stepBoardWaves(
   board: BoardState,
   map: MapDefinition,
   currentTick: number,
+  rng?: SeededRNG,
 ): SimEvent[] {
   if (board.status === 'VICTORY' || board.status === 'DEFEAT') {
     return [];
@@ -197,7 +235,7 @@ export function stepBoardWaves(
       board.waveTimerTicks -= 1;
     }
     if (board.waveTimerTicks <= 0) {
-      events.push(...startWave(board, 1, currentTick));
+      events.push(...startWave(board, 1, currentTick, rng));
       events.push(...processDueSpawns(board, map, currentTick));
     }
     return events;
@@ -220,7 +258,7 @@ export function stepBoardWaves(
     }
 
     if (board.waveTimerTicks <= 0) {
-      events.push(...startWave(board, board.currentWave + 1, currentTick));
+      events.push(...startWave(board, board.currentWave + 1, currentTick, rng));
       events.push(...processDueSpawns(board, map, currentTick));
     }
   } else {

@@ -83,6 +83,16 @@
   letter-spacing: 0.08em;
 }
 
+.seedBadge {
+  font-size: 10px;
+  font-weight: 700;
+  color: #e0a96d;
+  border: 1px solid #2a3042;
+  background: rgba(13, 15, 20, 0.72);
+  padding: 1px 5px;
+  letter-spacing: 0.05em;
+}
+
 .economyCluster {
   display: flex;
   align-items: stretch;
@@ -246,6 +256,11 @@
   border-color: #9d4edd;
   color: #d6a4ff;
   background: rgba(157, 78, 221, 0.16);
+}
+
+.btnMuted {
+  border-color: #3a4157;
+  color: #7d87a1;
 }
 
 .keyHint {

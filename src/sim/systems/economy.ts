@@ -1,4 +1,5 @@
 import type { SimEvent } from '../core/events';
+import type { SeededRNG } from '../core/rng';
 import type { BoardState } from '../state/types';
 import { hasPendingWaveSpawns, startWave } from './waves';
 
@@ -44,6 +45,7 @@ export function triggerTithe(board: BoardState, currentTick: number): SimEvent[]
 
   board.cash -= TITHE_COST;
   board.eco += TITHE_ECO_GAIN;
+  board.stats.maxEcoReached = Math.max(board.stats.maxEcoReached, board.eco);
   board.titheCooldownTicks = TITHE_COOLDOWN_TICKS;
 
   const waveNum = Math.max(1, board.currentWave);
@@ -69,13 +71,17 @@ export function triggerTithe(board: BoardState, currentTick: number): SimEvent[]
   ];
 }
 
-export function callWaveEarly(board: BoardState, currentTick: number): SimEvent[] {
+export function callWaveEarly(
+  board: BoardState,
+  currentTick: number,
+  rng?: SeededRNG,
+): SimEvent[] {
   if (!canCallWaveEarly(board)) {
     return [];
   }
 
   if (board.status === 'PREP') {
-    const startEvents = startWave(board, 1, currentTick);
+    const startEvents = startWave(board, 1, currentTick, rng);
     return [
       ...startEvents,
       {
@@ -96,7 +102,7 @@ export function callWaveEarly(board: BoardState, currentTick: number): SimEvent[
   const actualVexGain = board.vex - vexBefore;
 
   const nextWave = board.currentWave + 1;
-  const startEvents = startWave(board, nextWave, currentTick);
+  const startEvents = startWave(board, nextWave, currentTick, rng);
 
   return [
     {

@@ -66,6 +66,7 @@ export function activateOverVex(
   board.vex -= def.cost;
   board.powerCooldowns.OVER_VEX = def.cooldownTicks;
   tower.overVexTicks = OVER_VEX_DURATION_TICKS;
+  board.stats.powersUsed += 1;
 
   return [
     {
@@ -93,6 +94,7 @@ export function activateRiftShackle(
   const def = VEX_POWER_DEFINITIONS.RIFT_SHACKLE;
   board.vex -= def.cost;
   board.powerCooldowns.RIFT_SHACKLE = def.cooldownTicks;
+  board.stats.powersUsed += 1;
 
   const events: SimEvent[] = [];
 
@@ -143,6 +145,7 @@ export function activateCataclysm(
   const def = VEX_POWER_DEFINITIONS.CATACLYSM;
   board.vex -= def.cost;
   board.powerCooldowns.CATACLYSM = def.cooldownTicks;
+  board.stats.powersUsed += 1;
 
   const targets = board.enemies.filter((e) => e.hp > 0 && e.vexedRemainingSec > 0);
   const hitPoints: GridPoint[] = targets.map((e) => ({ x: e.x, y: e.y }));

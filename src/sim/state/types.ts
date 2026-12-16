@@ -1,4 +1,5 @@
 import type { ChemistryKind } from '../data/chemistry';
+import type { HexContractId } from '../data/contracts';
 import type { EnemyTypeId } from '../data/enemies';
 import type { VexPowerId } from '../data/powers';
 import type { TowerTypeId } from '../data/towers';
@@ -27,7 +28,7 @@ export interface MapDefinition {
 
 export type BoardStatus = 'PREP' | 'PLAYING' | 'VICTORY' | 'DEFEAT';
 
-export type SpawnSource = 'WAVE' | 'TITHE';
+export type SpawnSource = 'WAVE' | 'TITHE' | 'CONTRACT';
 
 export interface ScheduledSpawn {
   spawnTick: number;
@@ -57,6 +58,12 @@ export interface TowerEntity {
   pathA: number;
   pathB: number;
   evolved: boolean;
+  evoProgress: number;
+  shotCount: number;
+  focusTargetId: string | null;
+  focusStacks: number;
+  siphonKillCounter: number;
+  evoPulseCooldownTicks: number;
 }
 
 export type ProjectileKind = 'SPLASH' | 'PIERCE_LINE';
@@ -79,8 +86,11 @@ export interface ProjectileEntity {
   targetX: number;
   targetY: number;
   splashRadius: number;
+  spawnsSlagZone: boolean;
   maxPierce: number;
   hitRadius: number;
+  pierceRampPerHit: number;
+  shieldMultiplier: number;
   hitEnemyIds: string[];
   distanceTraveled: number;
   maxDistance: number;
@@ -93,6 +103,40 @@ export interface ChemistryLink {
   towerBId: string;
   hasConduit: boolean;
   lastVexProcTick: number;
+}
+
+export type GroundZoneKind = 'SLAG_FIRE' | 'TAR_POOL' | 'RIFT_TRAIL';
+
+export interface GroundZone {
+  id: string;
+  kind: GroundZoneKind;
+  sourceTowerId: string;
+  x: number;
+  y: number;
+  radius: number;
+  remainingSec: number;
+  dps: number;
+  slowFactor: number;
+}
+
+export interface ActiveHexContract {
+  id: HexContractId;
+  remainingTicks: number;
+  totalTicks: number;
+  leaksTaken: number;
+}
+
+export interface RunStats {
+  totalKills: number;
+  vexedKills: number;
+  maxEcoReached: number;
+  chemistryProcs: number;
+  contractsCompleted: number;
+  contractsFullCleared: number;
+  evolutionsUnlocked: number;
+  powersUsed: number;
+  totalDamageDealt: number;
+  runDurationTicks: number;
 }
 
 export interface EnemyEntity {
@@ -127,11 +171,26 @@ export interface EnemyEntity {
   scorchRemainingSec: number;
   scorchDps: number;
   scorchSourceTowerId: string | null;
+  scorchCanVexCrit: boolean;
   hellfireRemainingSec: number;
   hellfireDps: number;
   hellfireSourceTowerId: string | null;
   drenchedRemainingSec: number;
   drenchedSlowFactor: number;
+  drenchedDamageAmp: number;
+  drenchedBonusCash: number;
+  drenchedVexSpreadBonus: number;
+  armorShredRemainingSec: number;
+  armorShredAmount: number;
+  revealedCritAmp: number;
+  ruptureRemainingSec: number;
+  ruptureBaseDps: number;
+  ruptureDoubleOnFast: boolean;
+  ruptureSourceTowerId: string | null;
+  riftDynamoMarked: boolean;
+  slowedByTowerIds: string[];
+  uncloakedByTowerIds: string[];
+  inTarPool: boolean;
   timeSinceDamaged: number;
   lastDamagedTick: number;
   triggeredThresholds: number[];
@@ -156,9 +215,13 @@ export interface BoardState {
   enemies: EnemyEntity[];
   towers: TowerEntity[];
   projectiles: ProjectileEntity[];
+  zones: GroundZone[];
   chemistryLinks: ChemistryLink[];
   powerCooldowns: Record<VexPowerId, number>;
+  offeredContracts: HexContractId[];
+  activeContract: ActiveHexContract | null;
   spawnQueue: ScheduledSpawn[];
+  stats: RunStats;
 }
 
 export type SimSpeed = 1 | 2;

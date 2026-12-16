@@ -46,6 +46,9 @@ export function applyTowerMark(
     const sourceTower = board.towers.find((t) => t.id === sourceTowerId);
     if (sourceTower) {
       sourceTower.vexTriggers += 1;
+      if (sourceTower.type === 'HEX_CONDUIT') {
+        sourceTower.evoProgress = sourceTower.vexTriggers;
+      }
     }
 
     return [
