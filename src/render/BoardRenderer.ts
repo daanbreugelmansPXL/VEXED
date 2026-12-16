@@ -1,6 +1,12 @@
 import { Container, Graphics } from 'pixi.js';
-import type { BoardState, MapDefinition, TestWalkerEntity, TileType } from '../sim/state/types';
+import type { EnemyTypeId } from '../sim/data/enemies';
 import { getTileType } from '../sim/data/maps';
+import type {
+  BoardState,
+  EnemyEntity,
+  MapDefinition,
+  TileType,
+} from '../sim/state/types';
 import {
   IDENTITY_CAMERA,
   PATH_RECESS,
@@ -42,15 +48,42 @@ export const PALETTE = {
   hoverValid: 0x00f5d4,
   hoverInvalid: 0xff3b30,
 
-  walkerOuter: 0xff9500,
-  walkerCore: 0xffd180,
-  walkerEdge: 0xff5e00,
+  skitterOrange: 0xff9500,
+  skitterCore: 0xffd180,
+  huskSteel: 0x8d99ae,
+  huskTrim: 0x4a5568,
+  huskHighlight: 0xcbd5e1,
+  wraithCyan: 0x00f5d4,
+  stalkerViolet: 0x9d4edd,
+  stalkerEyes: 0xe0aaff,
+  bruteCrimson: 0xff3b30,
+  brutePlate: 0x3a1218,
+  titheGold: 0xe0a96d,
+
+  hpBarFill: 0xff3b30,
+  shieldBarFill: 0x00f5d4,
+  barBg: 0x0d0f14,
+  barBorder: 0x2a3042,
 } as const;
 
 export interface HoveredTile {
   x: number;
   y: number;
   tileType: TileType;
+}
+
+interface EnemyVisual {
+  root: Container;
+  shadow: Graphics;
+  body: Graphics;
+  overlay: Graphics;
+  bars: Graphics;
+  type: EnemyTypeId;
+  lastHp: number;
+  lastShield: number;
+  lastCloaked: boolean;
+  lastEnraged: boolean;
+  lastFlash: boolean;
 }
 
 const HALF_W = TILE_W * 0.5;
@@ -88,17 +121,14 @@ function drawIsoPrism(
   const botS: IsoPoint = { x: cx, y: botY + HALF_H };
   const botW: IsoPoint = { x: cx - HALF_W, y: botY };
 
-  // Left (SW) extruded wall
   g.poly([topW.x, topW.y, topS.x, topS.y, botS.x, botS.y, botW.x, botW.y]).fill({
     color: colors.left,
   });
 
-  // Right (SE) extruded wall
   g.poly([topS.x, topS.y, topE.x, topE.y, botE.x, botE.y, botS.x, botS.y]).fill({
     color: colors.right,
   });
 
-  // Top isometric diamond face
   g.poly([topN.x, topN.y, topE.x, topE.y, topS.x, topS.y, topW.x, topW.y])
     .fill({ color: colors.top })
     .stroke({
@@ -106,6 +136,21 @@ function drawIsoPrism(
       color: colors.border,
       alpha: colors.borderAlpha ?? 1,
     });
+}
+
+function getBodyCenterYOffset(type: EnemyTypeId): number {
+  switch (type) {
+    case 'GILDED_HUSK':
+      return -22;
+    case 'VEXED_WARDEN':
+      return -28;
+    case 'CINDER_BRUTE':
+      return -18;
+    case 'AEGIS_WRAITH':
+      return -16;
+    default:
+      return -13;
+  }
 }
 
 export class BoardRenderer {
@@ -119,7 +164,7 @@ export class BoardRenderer {
   private readonly entityLayer = new Container();
   private readonly hoverElevatedLayer = new Graphics();
 
-  private readonly walkerGraphics = new Map<string, Graphics>();
+  private readonly enemyVisuals = new Map<string, EnemyVisual>();
 
   private camera: IsoCamera = IDENTITY_CAMERA;
   private hovered: HoveredTile | null = null;
@@ -162,7 +207,7 @@ export class BoardRenderer {
       this.viewportHeight,
       this.map.cols,
       this.map.rows,
-      { top: 76, right: 32, bottom: 44, left: 32 },
+      { top: 116, right: 32, bottom: 44, left: 32 },
     );
 
     this.boardContainer.position.set(this.camera.originX, this.camera.originY);
@@ -205,14 +250,54 @@ export class BoardRenderer {
     this.hoverElevatedLayer.clear();
   }
 
-  render(board: BoardState, alpha: number, elapsedVisualSec: number): void {
+  /**
+   * Returns the frontmost enemy ID under screen coordinates (screenX, screenY), or null.
+   */
+  pickEnemyAt(
+    screenX: number,
+    screenY: number,
+    board: BoardState,
+    alpha: number,
+  ): string | null {
+    if (board.enemies.length === 0) return null;
+
+    const localX = (screenX - this.camera.originX) / this.camera.scale;
+    const localY = (screenY - this.camera.originY) / this.camera.scale;
+
+    const sorted = [...board.enemies].sort(
+      (a, b) => b.x + b.y - (a.x + a.y),
+    );
+
+    for (const enemy of sorted) {
+      const interpX = enemy.prevX + (enemy.x - enemy.prevX) * alpha;
+      const interpY = enemy.prevY + (enemy.y - enemy.prevY) * alpha;
+      const iso = gridToIso(interpX, interpY, IDENTITY_CAMERA);
+
+      const cx = iso.x;
+      const cy = iso.y + PATH_RECESS + getBodyCenterYOffset(enemy.type);
+      const hitRadius = enemy.isBoss ? 34 : 22;
+
+      if (Math.hypot(localX - cx, localY - cy) <= hitRadius) {
+        return enemy.id;
+      }
+    }
+
+    return null;
+  }
+
+  render(
+    board: BoardState,
+    alpha: number,
+    elapsedVisualSec: number,
+    currentTick = 0,
+  ): void {
     this.drawDynamicConduits(elapsedVisualSec);
     this.drawDynamicPortals(elapsedVisualSec);
-    this.syncEntities(board, alpha, elapsedVisualSec);
+    this.syncEnemies(board, alpha, elapsedVisualSec, currentTick);
   }
 
   destroy(): void {
-    this.walkerGraphics.clear();
+    this.enemyVisuals.clear();
     this.boardContainer.destroy({ children: true });
   }
 
@@ -220,7 +305,6 @@ export class BoardRenderer {
     this.underShadowLayer.clear();
     this.terrainLayer.clear();
 
-    // Subtle ground drop-shadow under the entire 12x8 arena slab
     const n = gridToIso(-0.5, -0.5, IDENTITY_CAMERA);
     const e = gridToIso(this.map.cols - 0.5, -0.5, IDENTITY_CAMERA);
     const s = gridToIso(this.map.cols - 0.5, this.map.rows - 0.5, IDENTITY_CAMERA);
@@ -239,7 +323,6 @@ export class BoardRenderer {
       ])
       .fill({ color: 0x050608, alpha: 0.65 });
 
-    // Pre-index path tiles to draw directional chevrons
     const pathDirectionMap = new Map<string, { dx: number; dy: number }>();
     for (let i = 0; i < this.map.pathTiles.length - 1; i += 1) {
       const curr = this.map.pathTiles[i]!;
@@ -250,7 +333,6 @@ export class BoardRenderer {
       });
     }
 
-    // Painter's order back-to-front: sum = x + y ascending
     const maxSum = this.map.cols - 1 + (this.map.rows - 1);
     for (let sum = 0; sum <= maxSum; sum += 1) {
       for (let y = 0; y < this.map.rows; y += 1) {
@@ -280,13 +362,11 @@ export class BoardRenderer {
             border: PALETTE.conduitViolet,
             borderAlpha: 0.75,
           });
-          // Inner recessed dark socket on conduit tile
           this.terrainLayer
             .poly(tileDiamondPoints(center.x, center.y, 0.68))
             .fill({ color: 0x121521 })
             .stroke({ width: 1.2, color: PALETTE.conduitCyan, alpha: 0.45 });
         } else {
-          // BUILD & BLOCKED base plinth
           drawIsoPrism(this.terrainLayer, center.x, center.y, 0, TILE_DEPTH, {
             top: PALETTE.buildTop,
             left: PALETTE.buildLeft,
@@ -295,7 +375,6 @@ export class BoardRenderer {
           });
 
           if (type === 'BUILD') {
-            // Subtle inner geometric bevel line
             this.terrainLayer
               .poly(tileDiamondPoints(center.x, center.y, 0.72))
               .stroke({ width: 1, color: 0x242a3a, alpha: 0.5 });
@@ -312,7 +391,6 @@ export class BoardRenderer {
   private drawPathChevron(cx: number, cy: number, dx: number, dy: number): void {
     const fwd = gridToIso(dx * 0.2, dy * 0.2, IDENTITY_CAMERA);
     const back = gridToIso(-dx * 0.14, -dy * 0.14, IDENTITY_CAMERA);
-    // Perpendicular vector in grid space (-dy, dx)
     const sideA = gridToIso(-dx * 0.14 + -dy * 0.14, -dy * 0.14 + dx * 0.14, IDENTITY_CAMERA);
     const sideB = gridToIso(-dx * 0.14 + dy * 0.14, -dy * 0.14 - dx * 0.14, IDENTITY_CAMERA);
 
@@ -327,7 +405,6 @@ export class BoardRenderer {
       ])
       .stroke({ width: 1.5, color: PALETTE.pathChevron, alpha: 0.65 });
 
-    // Tiny trailing tick
     this.terrainLayer
       .circle(cx + back.x * 1.15, cy + back.y * 1.15, 1.5)
       .fill({ color: PALETTE.pathChevron, alpha: 0.4 });
@@ -342,7 +419,6 @@ export class BoardRenderer {
       border: PALETTE.pillarTrim,
     });
 
-    // Subtle carved geometric crest on top of corner pillar
     pillar
       .poly(tileDiamondPoints(center.x, center.y - PILLAR_HEIGHT, 0.48))
       .fill({ color: 0x141822 })
@@ -361,7 +437,6 @@ export class BoardRenderer {
       const center = gridToIso(pt.x, pt.y, IDENTITY_CAMERA);
       const phase = 0.5 + 0.5 * Math.sin(elapsedSec * 3.2 + i * Math.PI * 0.5);
 
-      // Outer violet aura
       this.conduitPulseLayer
         .poly(tileDiamondPoints(center.x, center.y, 0.68))
         .stroke({
@@ -370,7 +445,6 @@ export class BoardRenderer {
           alpha: 0.45 + 0.4 * phase,
         });
 
-      // Inner pulsing cyan rune diamond
       this.conduitPulseLayer
         .poly(tileDiamondPoints(center.x, center.y, 0.36 + 0.05 * pulse))
         .fill({ color: PALETTE.conduitCyan, alpha: 0.14 + 0.18 * phase })
@@ -380,7 +454,6 @@ export class BoardRenderer {
           alpha: 0.65 + 0.35 * phase,
         });
 
-      // Core sigil node
       this.conduitPulseLayer
         .circle(center.x, center.y, 3.2 + phase * 1.1)
         .fill({ color: PALETTE.conduitCyan, alpha: 0.9 });
@@ -391,7 +464,6 @@ export class BoardRenderer {
     this.portalLayer.clear();
     const pulse = 0.5 + 0.5 * Math.sin(elapsedSec * 4.0);
 
-    // Spawn Rift (#FF3B30)
     const spawn = gridToIso(this.map.spawn.x, this.map.spawn.y, IDENTITY_CAMERA);
     const spawnY = spawn.y + PATH_RECESS;
     this.portalLayer
@@ -402,7 +474,6 @@ export class BoardRenderer {
       .poly(tileDiamondPoints(spawn.x, spawnY, 0.34))
       .fill({ color: PALETTE.spawn, alpha: 0.45 + 0.3 * pulse });
 
-    // Sanctum Exit (#00F5D4)
     const exit = gridToIso(this.map.exit.x, this.map.exit.y, IDENTITY_CAMERA);
     const exitY = exit.y + PATH_RECESS;
     this.portalLayer
@@ -439,7 +510,6 @@ export class BoardRenderer {
       .fill({ color, alpha: isBuildable ? 0.16 : 0.14 })
       .stroke({ width: 2.2, color, alpha: 0.95 });
 
-    // Crisp corner brackets on buildable tiles
     if (isBuildable) {
       this.hoverTerrainLayer
         .poly(tileDiamondPoints(center.x, center.y + yOffset, 0.56))
@@ -447,76 +517,354 @@ export class BoardRenderer {
     }
   }
 
-  private syncEntities(board: BoardState, alpha: number, elapsedSec: number): void {
-    const activeIds = new Set<string>();
-
-    for (const entity of board.entities) {
-      if (entity.kind !== 'TEST_WALKER') continue;
-      activeIds.add(entity.id);
-
-      let g = this.walkerGraphics.get(entity.id);
-      if (!g) {
-        g = this.createWalkerGraphic();
-        this.walkerGraphics.set(entity.id, g);
-        this.entityLayer.addChild(g);
-      }
-
-      this.updateWalkerTransform(g, entity, alpha, elapsedSec);
-    }
-
-    for (const [id, g] of this.walkerGraphics.entries()) {
-      if (!activeIds.has(id)) {
-        this.entityLayer.removeChild(g);
-        g.destroy();
-        this.walkerGraphics.delete(id);
-      }
-    }
-  }
-
-  private createWalkerGraphic(): Graphics {
-    const g = new Graphics();
-
-    // Ground contact shadow
-    g.ellipse(0, 2, 13, 6.5).fill({ color: 0x050609, alpha: 0.7 });
-
-    // Outer ember glow halo
-    g.poly([0, -28, 12, -13, 0, -2, -12, -13]).fill({
-      color: PALETTE.walkerOuter,
-      alpha: 0.25,
-    });
-
-    // Faceted 2.5D diamond sentinel silhouette (left dark facet, right bright facet)
-    g.poly([0, -26, 0, -4, -9.5, -13]).fill({ color: PALETTE.walkerEdge });
-    g.poly([0, -26, 9.5, -13, 0, -4]).fill({ color: PALETTE.walkerOuter });
-    g.poly([0, -26, 9.5, -13, 0, -4, -9.5, -13]).stroke({
-      width: 1.5,
-      color: PALETTE.walkerCore,
-      alpha: 0.9,
-    });
-
-    // Inner bright core diamond
-    g.poly([0, -19, 4, -13, 0, -8, -4, -13]).fill({
-      color: PALETTE.walkerCore,
-      alpha: 0.95,
-    });
-
-    return g;
-  }
-
-  private updateWalkerTransform(
-    g: Graphics,
-    entity: TestWalkerEntity,
+  private syncEnemies(
+    board: BoardState,
     alpha: number,
     elapsedSec: number,
+    currentTick: number,
   ): void {
-    const t = entity.wrappedThisTick ? 1 : alpha;
-    const interpX = entity.prevX + (entity.x - entity.prevX) * t;
-    const interpY = entity.prevY + (entity.y - entity.prevY) * t;
+    const activeIds = new Set<string>();
 
+    for (const enemy of board.enemies) {
+      activeIds.add(enemy.id);
+
+      let visual = this.enemyVisuals.get(enemy.id);
+      if (!visual) {
+        visual = this.createEnemyVisual(enemy);
+        this.enemyVisuals.set(enemy.id, visual);
+        this.entityLayer.addChild(visual.root);
+      }
+
+      this.updateEnemyVisual(visual, enemy, alpha, elapsedSec, currentTick);
+    }
+
+    for (const [id, visual] of this.enemyVisuals.entries()) {
+      if (!activeIds.has(id)) {
+        this.entityLayer.removeChild(visual.root);
+        visual.root.destroy({ children: true });
+        this.enemyVisuals.delete(id);
+      }
+    }
+  }
+
+  private createEnemyVisual(enemy: EnemyEntity): EnemyVisual {
+    const root = new Container();
+    const shadow = new Graphics();
+    const body = new Graphics();
+    const overlay = new Graphics();
+    const bars = new Graphics();
+
+    const shadowRx = enemy.isBoss ? 22 : enemy.type === 'CINDER_BRUTE' ? 15 : 11;
+    const shadowRy = shadowRx * 0.5;
+    shadow.ellipse(0, 2, shadowRx, shadowRy).fill({ color: 0x050609, alpha: 0.72 });
+
+    this.drawEnemySilhouette(body, enemy.type);
+
+    root.addChild(shadow, body, overlay, bars);
+
+    const visual: EnemyVisual = {
+      root,
+      shadow,
+      body,
+      overlay,
+      bars,
+      type: enemy.type,
+      lastHp: -1,
+      lastShield: -1,
+      lastCloaked: !enemy.cloaked,
+      lastEnraged: !enemy.enraged,
+      lastFlash: false,
+    };
+
+    return visual;
+  }
+
+  private drawEnemySilhouette(g: Graphics, type: EnemyTypeId): void {
+    g.clear();
+
+    switch (type) {
+      case 'ASH_SKITTER': {
+        // Compact sharp spiked orange dart/triangle (#FF9500)
+        g.poly([0, -22, 9, -5, 0, -2, -9, -5]).fill({ color: PALETTE.skitterOrange });
+        g.poly([0, -22, 0, -2, -9, -5]).fill({ color: 0xd96b00 });
+        g.poly([0, -22, 9, -5, 0, -2, -9, -5]).stroke({
+          width: 1.4,
+          color: PALETTE.skitterCore,
+        });
+        g.poly([0, -16, 3.5, -7, 0, -5, -3.5, -7]).fill({ color: PALETTE.skitterCore });
+        break;
+      }
+
+      case 'IRON_HUSK': {
+        // Heavy wide square steel shield-block prism (#8D99AE)
+        g.poly([-12, -22, 0, -27, 12, -22, 0, -17])
+          .fill({ color: PALETTE.huskHighlight })
+          .stroke({ width: 1.3, color: PALETTE.huskTrim });
+        g.poly([-12, -22, 0, -17, 0, -2, -12, -7])
+          .fill({ color: PALETTE.huskTrim })
+          .stroke({ width: 1.1, color: 0x2a3140 });
+        g.poly([0, -17, 12, -22, 12, -7, 0, -2])
+          .fill({ color: PALETTE.huskSteel })
+          .stroke({ width: 1.1, color: 0x2a3140 });
+        // Vertical armor plate rib
+        g.poly([-4, -15, 4, -15, 4, -6, -4, -6]).stroke({
+          width: 1.4,
+          color: PALETTE.huskHighlight,
+          alpha: 0.75,
+        });
+        break;
+      }
+
+      case 'AEGIS_WRAITH': {
+        // Hovering cyan crystal diamond (#00F5D4)
+        g.poly([0, -30, 10, -16, 0, -4, -10, -16]).fill({ color: PALETTE.wraithCyan });
+        g.poly([0, -30, 0, -4, -10, -16]).fill({ color: 0x00a896 });
+        g.poly([0, -30, 10, -16, 0, -4, -10, -16]).stroke({
+          width: 1.5,
+          color: 0xb8fff4,
+        });
+        g.poly([0, -21, 4, -16, 0, -11, -4, -16]).fill({ color: 0xe6fffb });
+        break;
+      }
+
+      case 'VEIL_STALKER': {
+        // Sleek twin-bladed violet phantom (#9D4EDD)
+        g.poly([0, -27, 8, -15, 11, -3, 3, -8, 0, -2, -3, -8, -11, -3, -8, -15])
+          .fill({ color: PALETTE.stalkerViolet })
+          .stroke({ width: 1.4, color: PALETTE.stalkerEyes });
+        g.poly([0, -27, 0, -2, -3, -8, -11, -3, -8, -15]).fill({ color: 0x6a25a8 });
+        break;
+      }
+
+      case 'CINDER_BRUTE': {
+        // Broad horned crimson monolith (#FF3B30)
+        // Left & right horns
+        g.poly([-11, -24, -17, -34, -6, -27]).fill({ color: 0xff9500 });
+        g.poly([11, -24, 17, -34, 6, -27]).fill({ color: 0xff9500 });
+        // Hex torso
+        g.poly([0, -31, 14, -22, 13, -6, 0, -1, -13, -6, -14, -22])
+          .fill({ color: PALETTE.bruteCrimson })
+          .stroke({ width: 1.6, color: 0xff8a80 });
+        g.poly([0, -31, 0, -1, -13, -6, -14, -22]).fill({ color: 0xb81d17 });
+        // Obsidian chest plate
+        g.poly([0, -22, 7, -16, 0, -8, -7, -16]).fill({ color: PALETTE.brutePlate });
+        break;
+      }
+
+      case 'TITHE_WISP': {
+        // Small rapid gold-violet spark diamond (#E0A96D + #9D4EDD)
+        g.poly([0, -21, 7, -13, 0, -5, -7, -13])
+          .fill({ color: PALETTE.titheGold })
+          .stroke({ width: 1.3, color: PALETTE.conduitViolet });
+        g.circle(0, -13, 2.5).fill({ color: 0xfff3d6 });
+        break;
+      }
+
+      case 'GILDED_HUSK': {
+        // ~1.65x massive gilded obsidian juggernaut (#E0A96D & #1A1E29)
+        g.poly([-20, -36, 0, -45, 20, -36, 0, -27])
+          .fill({ color: PALETTE.titheGold })
+          .stroke({ width: 1.8, color: 0xffe4b5 });
+        g.poly([-20, -36, 0, -27, 0, -3, -20, -12])
+          .fill({ color: 0x1a1e29 })
+          .stroke({ width: 1.5, color: PALETTE.titheGold });
+        g.poly([0, -27, 20, -36, 20, -12, 0, -3])
+          .fill({ color: 0x2b2319 })
+          .stroke({ width: 1.5, color: PALETTE.titheGold });
+        // Gilded core crest
+        g.poly([0, -25, 7, -17, 0, -9, -7, -17]).fill({ color: PALETTE.titheGold });
+        break;
+      }
+
+      case 'VEXED_WARDEN': {
+        // ~1.9x imposing crimson/violet cursed sovereign (#FF3B30, #9D4EDD)
+        // Crown spires
+        g.poly([-16, -40, -22, -56, -8, -44]).fill({ color: PALETTE.conduitViolet });
+        g.poly([16, -40, 22, -56, 8, -44]).fill({ color: PALETTE.conduitViolet });
+        g.poly([0, -46, 5, -60, -5, -60]).fill({ color: PALETTE.bruteCrimson });
+        // Sovereign monolith body
+        g.poly([0, -52, 22, -34, 18, -8, 0, -2, -18, -8, -22, -34])
+          .fill({ color: PALETTE.bruteCrimson })
+          .stroke({ width: 2, color: PALETTE.conduitViolet });
+        g.poly([0, -52, 0, -2, -18, -8, -22, -34]).fill({ color: 0x6b1116 });
+        // Inner cursed violet core
+        g.poly([0, -36, 9, -24, 0, -12, -9, -24])
+          .fill({ color: PALETTE.conduitViolet })
+          .stroke({ width: 1.4, color: PALETTE.wraithCyan });
+        break;
+      }
+    }
+  }
+
+  private updateEnemyVisual(
+    visual: EnemyVisual,
+    enemy: EnemyEntity,
+    alpha: number,
+    elapsedSec: number,
+    currentTick: number,
+  ): void {
+    const interpX = enemy.prevX + (enemy.x - enemy.prevX) * alpha;
+    const interpY = enemy.prevY + (enemy.y - enemy.prevY) * alpha;
     const iso = gridToIso(interpX, interpY, IDENTITY_CAMERA);
-    const hoverBob = Math.sin(elapsedSec * 7.5) * 1.8;
 
-    g.position.set(iso.x, iso.y + PATH_RECESS + hoverBob);
-    g.zIndex = Math.round((interpX + interpY) * 1000) + 10;
+    const floatOffset =
+      enemy.type === 'AEGIS_WRAITH' || enemy.type === 'TITHE_WISP'
+        ? Math.sin(elapsedSec * 5.2 + enemy.distanceTraveled) * 2.5
+        : 0;
+
+    visual.root.position.set(iso.x, iso.y + PATH_RECESS + floatOffset);
+    visual.root.zIndex =
+      Math.round((interpX + interpY) * 1000) + (enemy.isBoss ? 25 : 10);
+
+    // Cloaked visibility: body fades to 0.32 while eyes remain bright on overlay
+    visual.body.alpha = enemy.cloaked ? 0.32 : 1.0;
+
+    const isFlashing =
+      enemy.lastDamagedTick >= 0 && currentTick - enemy.lastDamagedTick <= 4;
+
+    // Redraw dynamic overlay (shield rings, eyes, enrage aura, boss rotating runes, hit flash)
+    this.drawDynamicOverlay(visual.overlay, enemy, elapsedSec, isFlashing);
+
+    // Redraw HP / Shield bars only when changed
+    if (
+      visual.lastHp !== enemy.hp ||
+      visual.lastShield !== enemy.shield ||
+      visual.lastCloaked !== enemy.cloaked ||
+      visual.lastEnraged !== enemy.enraged ||
+      visual.lastFlash !== isFlashing
+    ) {
+      this.drawEnemyBars(visual.bars, enemy);
+      visual.lastHp = enemy.hp;
+      visual.lastShield = enemy.shield;
+      visual.lastCloaked = enemy.cloaked;
+      visual.lastEnraged = enemy.enraged;
+      visual.lastFlash = isFlashing;
+    }
+  }
+
+  private drawDynamicOverlay(
+    g: Graphics,
+    enemy: EnemyEntity,
+    elapsedSec: number,
+    isFlashing: boolean,
+  ): void {
+    g.clear();
+
+    // VEIL_STALKER glowing violet eyes (always full brightness even when cloaked)
+    if (enemy.type === 'VEIL_STALKER') {
+      g.circle(-3, -18, 1.7).fill({ color: PALETTE.stalkerEyes });
+      g.circle(3, -18, 1.7).fill({ color: PALETTE.stalkerEyes });
+    }
+
+    // AEGIS_WRAITH cyan shield aura while shield > 0
+    if (enemy.type === 'AEGIS_WRAITH' && enemy.shield > 0) {
+      const pulse = 0.55 + 0.35 * Math.sin(elapsedSec * 5.0);
+      g.ellipse(0, -16, 15, 19).stroke({
+        width: 1.8,
+        color: PALETTE.wraithCyan,
+        alpha: pulse,
+      });
+    }
+
+    // CINDER_BRUTE crimson enrage pulse
+    if (enemy.type === 'CINDER_BRUTE' && enemy.enraged) {
+      const pulse = 0.45 + 0.45 * Math.sin(elapsedSec * 11.0);
+      g.ellipse(0, -14, 18, 10).stroke({
+        width: 2.2,
+        color: PALETTE.bruteCrimson,
+        alpha: 0.4 + 0.55 * pulse,
+      });
+      g.poly([0, -23, 8, -16, 0, -7, -8, -16]).fill({
+        color: 0xff9500,
+        alpha: 0.35 + 0.4 * pulse,
+      });
+    }
+
+    // GILDED_HUSK rotating golden rune ring
+    if (enemy.type === 'GILDED_HUSK') {
+      const angle = elapsedSec * 1.6;
+      const pts: number[] = [];
+      for (let i = 0; i < 6; i += 1) {
+        const a = angle + (i * Math.PI) / 3;
+        pts.push(Math.cos(a) * 24, -4 + Math.sin(a) * 11);
+      }
+      g.poly(pts).stroke({ width: 1.5, color: PALETTE.titheGold, alpha: 0.75 });
+    }
+
+    // VEXED_WARDEN counter-rotating outer rune rings & shield halo
+    if (enemy.type === 'VEXED_WARDEN') {
+      const a1 = elapsedSec * 1.2;
+      const a2 = -elapsedSec * 1.8;
+      const outer: number[] = [];
+      const inner: number[] = [];
+      for (let i = 0; i < 4; i += 1) {
+        const t1 = a1 + (i * Math.PI) / 2;
+        const t2 = a2 + (i * Math.PI) / 2;
+        outer.push(Math.cos(t1) * 31, -5 + Math.sin(t1) * 14);
+        inner.push(Math.cos(t2) * 22, -5 + Math.sin(t2) * 10);
+      }
+      g.poly(outer).stroke({ width: 1.8, color: PALETTE.bruteCrimson, alpha: 0.8 });
+      g.poly(inner).stroke({ width: 1.6, color: PALETTE.conduitViolet, alpha: 0.85 });
+
+      if (enemy.shield > 0) {
+        const pulse = 0.5 + 0.35 * Math.sin(elapsedSec * 4.5);
+        g.ellipse(0, -28, 28, 32).stroke({
+          width: 2.0,
+          color: PALETTE.wraithCyan,
+          alpha: pulse,
+        });
+      }
+    }
+
+    if (isFlashing) {
+      const r = enemy.isBoss ? 18 : 10;
+      g.circle(0, getBodyCenterYOffset(enemy.type), r).fill({
+        color: 0xffffff,
+        alpha: 0.28,
+      });
+    }
+  }
+
+  private drawEnemyBars(g: Graphics, enemy: EnemyEntity): void {
+    g.clear();
+
+    const width = enemy.isBoss ? 52 : 28;
+    const height = enemy.isBoss ? 5 : 3.5;
+    const x0 = -width * 0.5;
+    const baseY =
+      enemy.type === 'VEXED_WARDEN'
+        ? -68
+        : enemy.type === 'GILDED_HUSK'
+          ? -53
+          : enemy.type === 'CINDER_BRUTE'
+            ? -41
+            : enemy.type === 'AEGIS_WRAITH'
+              ? -38
+              : -33;
+
+    const hpRatio = Math.max(0, Math.min(1, enemy.hp / enemy.maxHp));
+
+    // HP bar
+    g.rect(x0 - 1, baseY - 1, width + 2, height + 2)
+      .fill({ color: PALETTE.barBg, alpha: 0.9 })
+      .stroke({ width: 1, color: PALETTE.barBorder });
+
+    if (hpRatio > 0) {
+      g.rect(x0, baseY, width * hpRatio, height).fill({ color: PALETTE.hpBarFill });
+    }
+
+    // Optional Shield bar stacked 3px above HP bar
+    if (enemy.maxShield > 0) {
+      const shieldRatio = Math.max(0, Math.min(1, enemy.shield / enemy.maxShield));
+      const shieldY = baseY - (height + 3);
+      g.rect(x0 - 1, shieldY - 1, width + 2, height + 2)
+        .fill({ color: PALETTE.barBg, alpha: 0.9 })
+        .stroke({ width: 1, color: PALETTE.barBorder });
+      if (shieldRatio > 0) {
+        g.rect(x0, shieldY, width * shieldRatio, height).fill({
+          color: PALETTE.shieldBarFill,
+        });
+      }
+    }
   }
 }

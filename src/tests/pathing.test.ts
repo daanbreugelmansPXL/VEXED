@@ -1,25 +1,31 @@
 import { describe, expect, it } from 'vitest';
 import { DT, SimulationLoop, TICK_RATE } from '../sim/core/loop';
 import { DEFAULT_MAP } from '../sim/data/maps';
+import { samplePathAtDistance } from '../sim/systems/pathing';
+import { spawnEnemyOnBoard } from '../sim/systems/waves';
 
-describe('Pathing & SimulationLoop determinism', () => {
+describe('Pathing, Cloaking, Leaks & SimulationLoop determinism', () => {
   it('uses exact 60Hz fixed timestep', () => {
     expect(TICK_RATE).toBe(60);
     expect(DT).toBe(1 / 60);
   });
 
-  it('produces identical walker positions across two runs with the same seed and tick count', () => {
+  it('produces identical MatchState across two runs with identical seed and commands', () => {
     const runA = new SimulationLoop(1337);
     const runB = new SimulationLoop(1337);
 
-    for (let i = 0; i < 500; i += 1) {
-      runA.stepTick();
-      runB.stepTick();
-    }
+    runA.enqueueCommand({ type: 'CALL_WAVE_EARLY' });
+    runB.enqueueCommand({ type: 'CALL_WAVE_EARLY' });
+    runA.flushCommands();
+    runB.flushCommands();
 
-    expect(runA.getState()).toEqual(runB.getState());
-
-    for (let i = 0; i < 750; i += 1) {
+    for (let i = 0; i < 600; i += 1) {
+      if (i === 120) {
+        runA.enqueueCommand({ type: 'TRIGGER_TITHE' });
+        runB.enqueueCommand({ type: 'TRIGGER_TITHE' });
+        runA.flushCommands();
+        runB.flushCommands();
+      }
       runA.stepTick();
       runB.stepTick();
     }
@@ -27,35 +33,74 @@ describe('Pathing & SimulationLoop determinism', () => {
     expect(runA.getState()).toEqual(runB.getState());
   });
 
-  it('moves the test walker along the 26-tile S-loop at 1.5 tiles/sec and loops cleanly at (11,5)', () => {
-    const sim = new SimulationLoop(2026);
-    const initialWalker = sim.getState().boards[0]!.entities[0]!;
-    expect(initialWalker.x).toBe(0);
-    expect(initialWalker.y).toBe(1);
-    expect(initialWalker.progress).toBe(0);
-    expect(initialWalker.speedTilesPerSec).toBe(1.5);
+  it('samples waypoints along the 26-tile S-loop accurately from Spawn (0,1) to Exit (11,5)', () => {
+    const start = samplePathAtDistance(DEFAULT_MAP.waypoints, 0);
+    expect(start.x).toBe(0);
+    expect(start.y).toBe(1);
 
-    // 8 tiles at 1.5 tiles/sec = 320 ticks -> reaches first corner (8,1)
-    for (let i = 0; i < 320; i += 1) {
-      sim.stepTick();
-    }
-    const corner1 = sim.getState().boards[0]!.entities[0]!;
+    const corner1 = samplePathAtDistance(DEFAULT_MAP.waypoints, 8);
     expect(corner1.x).toBeCloseTo(8, 5);
     expect(corner1.y).toBeCloseTo(1, 5);
 
-    // Total path length is 25 segments at 1.5 tiles/sec -> 1000 ticks for full loop
-    let loopEvents = 0;
-    for (let i = 320; i < 1000; i += 1) {
-      const events = sim.stepTick();
-      loopEvents += events.filter((e) => e.type === 'WALKER_LOOPED').length;
+    const end = samplePathAtDistance(DEFAULT_MAP.waypoints, DEFAULT_MAP.totalPathLength);
+    expect(end.x).toBeCloseTo(11, 5);
+    expect(end.y).toBeCloseTo(5, 5);
+  });
+
+  it('automatically uncloaks VEIL_STALKER when remaining distance to Exit is <= 2.0 tiles', () => {
+    const sim = new SimulationLoop(101);
+    const board = sim.getState().boards[0]!;
+    board.status = 'PLAYING';
+    board.currentWave = 7;
+    board.waveTimerTicks = 1440;
+
+    // Place 2.5 tiles before Exit
+    const startDist = DEFAULT_MAP.totalPathLength - 2.5;
+    const { enemy } = spawnEnemyOnBoard(
+      board,
+      DEFAULT_MAP,
+      'VEIL_STALKER',
+      7,
+      1,
+      startDist,
+    );
+    expect(enemy.cloaked).toBe(true);
+
+    // Speed is 1.65 tiles/sec -> 0.5 tiles takes ~18.2 ticks; step 20 ticks
+    let uncloakedEvents = 0;
+    for (let i = 0; i < 20; i += 1) {
+      const ev = sim.stepTick();
+      uncloakedEvents += ev.filter((e) => e.type === 'ENEMY_UNCLOAKED').length;
     }
 
-    const loopedWalker = sim.getState().boards[0]!.entities[0]!;
-    expect(loopEvents).toBe(1);
-    expect(loopedWalker.loopCount).toBe(1);
-    expect(loopedWalker.x).toBeCloseTo(DEFAULT_MAP.spawn.x, 5);
-    expect(loopedWalker.y).toBeCloseTo(DEFAULT_MAP.spawn.y, 5);
-    expect(loopedWalker.progress).toBeCloseTo(0, 5);
+    expect(uncloakedEvents).toBe(1);
+    expect(enemy.cloaked).toBe(false);
+  });
+
+  it('deducts leakDamage at Exit and ends match in DEFEAT when HP reaches 0', () => {
+    const sim = new SimulationLoop(202);
+    const board = sim.getState().boards[0]!;
+    board.status = 'PLAYING';
+    board.currentWave = 15;
+    board.hp = 10;
+
+    // Spawn VEXED_WARDEN (leakDamage: 10, speed: 0.55 -> ~0.00917 tiles/tick) right before Exit
+    spawnEnemyOnBoard(
+      board,
+      DEFAULT_MAP,
+      'VEXED_WARDEN',
+      15,
+      1,
+      DEFAULT_MAP.totalPathLength - 0.005,
+    );
+
+    const events = sim.stepTick();
+    expect(board.hp).toBe(0);
+    expect(board.status).toBe('DEFEAT');
+    expect(events.some((e) => e.type === 'ENEMY_LEAKED')).toBe(true);
+    expect(
+      events.some((e) => e.type === 'MATCH_ENDED' && e.status === 'DEFEAT'),
+    ).toBe(true);
   });
 
   it('respects pause state and 1x / 2x speed multiplier', () => {

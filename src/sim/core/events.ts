@@ -1,13 +1,100 @@
+import type { EnemyTypeId } from '../data/enemies';
 import type { SimSpeed } from '../state/types';
 
 export type SimEvent =
   | { type: 'TICK_ADVANCED'; tick: number }
+  | { type: 'PAUSE_CHANGED'; paused: boolean; tick: number }
+  | { type: 'SPEED_CHANGED'; speed: SimSpeed; tick: number }
   | {
-      type: 'WALKER_LOOPED';
+      type: 'ECO_TICK';
       boardIndex: number;
-      entityId: string;
-      loopCount: number;
+      amount: number;
+      newCash: number;
       tick: number;
     }
-  | { type: 'PAUSE_CHANGED'; paused: boolean; tick: number }
-  | { type: 'SPEED_CHANGED'; speed: SimSpeed; tick: number };
+  | {
+      type: 'TITHE_TRIGGERED';
+      boardIndex: number;
+      cost: number;
+      ecoGain: number;
+      newEco: number;
+      tick: number;
+    }
+  | {
+      type: 'WAVE_STARTED';
+      boardIndex: number;
+      wave: number;
+      tick: number;
+    }
+  | {
+      type: 'WAVE_CALLED_EARLY';
+      boardIndex: number;
+      wave: number;
+      bonusCash: number;
+      bonusVex: number;
+      tick: number;
+    }
+  | {
+      type: 'ENEMY_SPAWNED';
+      boardIndex: number;
+      enemyId: string;
+      enemyType: EnemyTypeId;
+      tick: number;
+    }
+  | {
+      type: 'ENEMY_DAMAGED';
+      boardIndex: number;
+      enemyId: string;
+      shieldDamage: number;
+      hpDamage: number;
+      tick: number;
+    }
+  | {
+      type: 'ENEMY_ENRAGED';
+      boardIndex: number;
+      enemyId: string;
+      tick: number;
+    }
+  | {
+      type: 'ENEMY_UNCLOAKED';
+      boardIndex: number;
+      enemyId: string;
+      tick: number;
+    }
+  | {
+      type: 'BOSS_THRESHOLD_TRIGGERED';
+      boardIndex: number;
+      enemyId: string;
+      threshold: number;
+      spawnedIds: string[];
+      tick: number;
+    }
+  | {
+      type: 'ENEMY_KILLED';
+      boardIndex: number;
+      enemyId: string;
+      enemyType: EnemyTypeId;
+      bounty: number;
+      vexGain: number;
+      tick: number;
+    }
+  | {
+      type: 'ENEMY_LEAKED';
+      boardIndex: number;
+      enemyId: string;
+      enemyType: EnemyTypeId;
+      leakDamage: number;
+      remainingHp: number;
+      tick: number;
+    }
+  | {
+      type: 'MATCH_ENDED';
+      boardIndex: number;
+      status: 'VICTORY' | 'DEFEAT';
+      tick: number;
+    }
+  | {
+      type: 'MATCH_RESTARTED';
+      seed: number;
+      tick: number;
+    };

@@ -1,5 +1,11 @@
 import type { SimEvent } from '../core/events';
-import type { BoardState, GridPoint, MapDefinition } from '../state/types';
+import { ENEMY_DEFINITIONS } from '../data/enemies';
+import type {
+  BoardState,
+  EnemyEntity,
+  GridPoint,
+  MapDefinition,
+} from '../state/types';
 
 export interface PathSample {
   x: number;
@@ -48,10 +54,23 @@ export function samplePathAtDistance(
   };
 }
 
-const WRAP_EPSILON = 1e-9;
+export function getEffectiveSpeed(enemy: EnemyEntity): number {
+  if (!enemy.enraged) {
+    return enemy.baseSpeed;
+  }
+  const mult = ENEMY_DEFINITIONS[enemy.type].enrageSpeedMultiplier;
+  return enemy.baseSpeed * mult;
+}
+
+const EXIT_EPSILON = 1e-9;
+const UNCLOAK_REMAINING_TILES = 2.0;
 
 /**
- * Advances all path-following entities on a board by one fixed simulation step.
+ * Advances all enemies on a board by one fixed simulation step:
+ * - Shield regeneration after delay
+ * - Movement along waypoints
+ * - Auto-uncloak near Exit
+ * - Exit leak deduction & DEFEAT detection
  */
 export function stepBoardPathing(
   board: BoardState,
@@ -59,47 +78,77 @@ export function stepBoardPathing(
   dt: number,
   tick: number,
 ): SimEvent[] {
+  if (board.status !== 'PLAYING') {
+    return [];
+  }
+
   const events: SimEvent[] = [];
   const totalLen = map.totalPathLength;
-
   if (totalLen <= 0) return events;
 
-  for (const entity of board.entities) {
-    if (entity.kind !== 'TEST_WALKER') continue;
+  const survivors: EnemyEntity[] = [];
 
-    entity.prevX = entity.x;
-    entity.prevY = entity.y;
-    entity.wrappedThisTick = false;
+  for (const enemy of board.enemies) {
+    const def = ENEMY_DEFINITIONS[enemy.type];
 
-    entity.distanceTraveled += entity.speedTilesPerSec * dt;
+    enemy.prevX = enemy.x;
+    enemy.prevY = enemy.y;
+    enemy.timeSinceDamaged += dt;
 
-    if (entity.distanceTraveled + WRAP_EPSILON >= totalLen) {
-      while (entity.distanceTraveled + WRAP_EPSILON >= totalLen) {
-        entity.distanceTraveled = Math.max(0, entity.distanceTraveled - totalLen);
-        entity.loopCount += 1;
-      }
-      entity.wrappedThisTick = true;
+    if (
+      def.shieldRegenPerSec > 0 &&
+      enemy.shield < enemy.maxShield &&
+      enemy.timeSinceDamaged >= def.shieldRegenDelaySec
+    ) {
+      enemy.shield = Math.min(enemy.maxShield, enemy.shield + def.shieldRegenPerSec * dt);
+    }
+
+    enemy.distanceTraveled += getEffectiveSpeed(enemy) * dt;
+
+    if (enemy.distanceTraveled + EXIT_EPSILON >= totalLen) {
+      board.hp = Math.max(0, board.hp - enemy.leakDamage);
       events.push({
-        type: 'WALKER_LOOPED',
+        type: 'ENEMY_LEAKED',
         boardIndex: board.boardIndex,
-        entityId: entity.id,
-        loopCount: entity.loopCount,
+        enemyId: enemy.id,
+        enemyType: enemy.type,
+        leakDamage: enemy.leakDamage,
+        remainingHp: board.hp,
+        tick,
+      });
+
+      if (board.hp <= 0 && board.status === 'PLAYING') {
+        board.status = 'DEFEAT';
+        events.push({
+          type: 'MATCH_ENDED',
+          boardIndex: board.boardIndex,
+          status: 'DEFEAT',
+          tick,
+        });
+      }
+      continue;
+    }
+
+    const sample = samplePathAtDistance(map.waypoints, enemy.distanceTraveled);
+    enemy.x = sample.x;
+    enemy.y = sample.y;
+    enemy.waypointIndex = sample.waypointIndex;
+    enemy.progress = enemy.distanceTraveled / totalLen;
+
+    const remainingDist = totalLen - enemy.distanceTraveled;
+    if (enemy.cloaked && remainingDist <= UNCLOAK_REMAINING_TILES + EXIT_EPSILON) {
+      enemy.cloaked = false;
+      events.push({
+        type: 'ENEMY_UNCLOAKED',
+        boardIndex: board.boardIndex,
+        enemyId: enemy.id,
         tick,
       });
     }
 
-    const sample = samplePathAtDistance(map.waypoints, entity.distanceTraveled);
-    entity.x = sample.x;
-    entity.y = sample.y;
-    entity.waypointIndex = sample.waypointIndex;
-    entity.progress = entity.distanceTraveled / totalLen;
-
-    // Prevent render interpolation from streaking diagonally from exit back to spawn.
-    if (entity.wrappedThisTick) {
-      entity.prevX = entity.x;
-      entity.prevY = entity.y;
-    }
+    survivors.push(enemy);
   }
 
+  board.enemies = survivors;
   return events;
 }

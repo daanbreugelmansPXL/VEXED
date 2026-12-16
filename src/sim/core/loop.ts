@@ -1,6 +1,19 @@
+import { MAX_WAVES } from '../data/waves';
 import { DEFAULT_MAP, getMapById } from '../data/maps';
 import type { BoardState, MatchState, SimSpeed } from '../state/types';
+import { debugSmiteEnemy } from '../systems/damage';
+import {
+  ECO_INTERVAL_TICKS,
+  callWaveEarly,
+  stepBoardEconomy,
+  triggerTithe,
+} from '../systems/economy';
 import { stepBoardPathing } from '../systems/pathing';
+import {
+  PREP_DURATION_TICKS,
+  checkVictoryCondition,
+  stepBoardWaves,
+} from '../systems/waves';
 import type { Command } from './commands';
 import type { SimEvent } from './events';
 import { SeededRNG } from './rng';
@@ -14,26 +27,21 @@ function createInitialBoard(boardIndex: number): BoardState {
   return {
     boardIndex,
     mapId: map.id,
+    status: 'PREP',
+    currentWave: 0,
+    maxWaves: MAX_WAVES,
+    waveTimerTicks: PREP_DURATION_TICKS,
+    ecoTimerTicks: ECO_INTERVAL_TICKS,
+    titheCooldownTicks: 0,
     cash: 260,
     eco: 40,
     vex: 25,
+    maxVex: 100,
     hp: 20,
-    entities: [
-      {
-        id: `test-walker-${boardIndex}`,
-        kind: 'TEST_WALKER',
-        x: map.spawn.x,
-        y: map.spawn.y,
-        prevX: map.spawn.x,
-        prevY: map.spawn.y,
-        speedTilesPerSec: 1.5,
-        waypointIndex: 0,
-        distanceTraveled: 0,
-        progress: 0,
-        loopCount: 0,
-        wrappedThisTick: false,
-      },
-    ],
+    maxHp: 20,
+    nextEntitySeq: 0,
+    enemies: [],
+    spawnQueue: [],
   };
 }
 
@@ -55,13 +63,15 @@ export function createInitialMatchState(seed = 1337, boardCount = 1): MatchState
  * Fixed-timestep deterministic simulation runner (60Hz).
  */
 export class SimulationLoop {
-  private readonly state: MatchState;
-  private readonly rng: SeededRNG;
+  private state: MatchState;
+  private rng: SeededRNG;
   private accumulator = 0;
   private commandQueue: Command[] = [];
+  private readonly initialBoardCount: number;
 
   constructor(seed = 1337, boardCount = 1) {
-    this.state = createInitialMatchState(seed, boardCount);
+    this.initialBoardCount = Math.max(1, boardCount);
+    this.state = createInitialMatchState(seed, this.initialBoardCount);
     this.rng = new SeededRNG(seed);
   }
 
@@ -97,6 +107,14 @@ export class SimulationLoop {
     return this.setSpeed(this.state.speed === 1 ? 2 : 1);
   }
 
+  restart(seed?: number): SimEvent[] {
+    const nextSeed = (seed ?? this.state.seed) >>> 0;
+    this.state = createInitialMatchState(nextSeed, this.initialBoardCount);
+    this.rng = new SeededRNG(nextSeed);
+    this.accumulator = 0;
+    return [{ type: 'MATCH_RESTARTED', seed: nextSeed, tick: 0 }];
+  }
+
   flushCommands(): SimEvent[] {
     if (this.commandQueue.length === 0) return [];
     const pending = this.commandQueue;
@@ -117,6 +135,32 @@ export class SimulationLoop {
         case 'TOGGLE_SPEED':
           events.push(...this.toggleSpeed());
           break;
+        case 'TRIGGER_TITHE': {
+          const board = this.state.boards[cmd.boardIndex ?? 0];
+          if (board) {
+            events.push(...triggerTithe(board, this.state.tick));
+          }
+          break;
+        }
+        case 'CALL_WAVE_EARLY': {
+          const board = this.state.boards[cmd.boardIndex ?? 0];
+          if (board) {
+            events.push(...callWaveEarly(board, this.state.tick));
+          }
+          break;
+        }
+        case 'DEBUG_SMITE_ENEMY': {
+          const board = this.state.boards[cmd.boardIndex ?? 0];
+          if (board && board.status === 'PLAYING') {
+            events.push(
+              ...debugSmiteEnemy(board, cmd.enemyId, cmd.damage ?? 45, this.state.tick),
+            );
+          }
+          break;
+        }
+        case 'RESTART_MATCH':
+          events.push(...this.restart(cmd.seed));
+          break;
       }
     }
 
@@ -129,7 +173,10 @@ export class SimulationLoop {
 
     for (const board of this.state.boards) {
       const map = getMapById(board.mapId);
+      events.push(...stepBoardWaves(board, map, this.state.tick));
       events.push(...stepBoardPathing(board, map, DT, this.state.tick));
+      events.push(...stepBoardEconomy(board, this.state.tick));
+      events.push(...checkVictoryCondition(board, this.state.tick));
     }
 
     events.push({ type: 'TICK_ADVANCED', tick: this.state.tick });

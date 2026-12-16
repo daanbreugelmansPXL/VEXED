@@ -1,3 +1,5 @@
+import type { EnemyTypeId } from '../data/enemies';
+
 export type TileType = 'PATH' | 'BUILD' | 'BLOCKED' | 'CONDUIT';
 
 export interface GridPoint {
@@ -20,31 +22,62 @@ export interface MapDefinition {
   readonly totalPathLength: number;
 }
 
-export interface TestWalkerEntity {
+export type BoardStatus = 'PREP' | 'PLAYING' | 'VICTORY' | 'DEFEAT';
+
+export type SpawnSource = 'WAVE' | 'TITHE';
+
+export interface ScheduledSpawn {
+  spawnTick: number;
+  enemyType: EnemyTypeId;
+  source: SpawnSource;
+  waveNumber: number;
+}
+
+export interface EnemyEntity {
   id: string;
-  kind: 'TEST_WALKER';
+  type: EnemyTypeId;
   x: number;
   y: number;
   prevX: number;
   prevY: number;
-  speedTilesPerSec: number;
-  waypointIndex: number;
   distanceTraveled: number;
   progress: number;
-  loopCount: number;
-  wrappedThisTick: boolean;
+  waypointIndex: number;
+  hp: number;
+  maxHp: number;
+  shield: number;
+  maxShield: number;
+  armor: number;
+  baseSpeed: number;
+  bounty: number;
+  killVexBonus: number;
+  leakDamage: number;
+  isBoss: boolean;
+  cloaked: boolean;
+  enraged: boolean;
+  timeSinceDamaged: number;
+  lastDamagedTick: number;
+  triggeredThresholds: number[];
 }
-
-export type Entity = TestWalkerEntity;
 
 export interface BoardState {
   boardIndex: number;
   mapId: string;
+  status: BoardStatus;
+  currentWave: number;
+  maxWaves: number;
+  waveTimerTicks: number;
+  ecoTimerTicks: number;
+  titheCooldownTicks: number;
   cash: number;
   eco: number;
   vex: number;
+  maxVex: number;
   hp: number;
-  entities: Entity[];
+  maxHp: number;
+  nextEntitySeq: number;
+  enemies: EnemyEntity[];
+  spawnQueue: ScheduledSpawn[];
 }
 
 export type SimSpeed = 1 | 2;
