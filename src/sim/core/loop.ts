@@ -1,6 +1,6 @@
 import { MAX_WAVES } from '../data/waves';
 import { DEFAULT_MAP, getMapById } from '../data/maps';
-import type { BoardState, MatchState, SimSpeed } from '../state/types';
+import type { BoardState, MatchOptions, MatchState, SimSpeed } from '../state/types';
 import { stepBoardCombat } from '../systems/combat';
 import {
   acceptContract,
@@ -36,7 +36,7 @@ export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
 export const MAX_FRAME_DELTA = 0.25;
 
-function createInitialBoard(boardIndex: number): BoardState {
+function createInitialBoard(boardIndex: number, options?: MatchOptions): BoardState {
   const map = DEFAULT_MAP;
   return {
     boardIndex,
@@ -67,6 +67,8 @@ function createInitialBoard(boardIndex: number): BoardState {
     offeredContracts: [],
     activeContract: null,
     spawnQueue: [],
+    allowedTowers: options?.allowedTowers ? [...options.allowedTowers] : null,
+    enableContracts: options?.enableContracts ?? true,
     stats: {
       totalKills: 0,
       vexedKills: 0,
@@ -82,9 +84,13 @@ function createInitialBoard(boardIndex: number): BoardState {
   };
 }
 
-export function createInitialMatchState(seed = 1337, boardCount = 1): MatchState {
+export function createInitialMatchState(
+  seed = 1337,
+  boardCount = 1,
+  options?: MatchOptions,
+): MatchState {
   const boards = Array.from({ length: Math.max(1, boardCount) }, (_, idx) =>
-    createInitialBoard(idx),
+    createInitialBoard(idx, options),
   );
 
   return {
@@ -105,10 +111,15 @@ export class SimulationLoop {
   private accumulator = 0;
   private commandQueue: Command[] = [];
   private readonly initialBoardCount: number;
+  private matchOptions: MatchOptions;
 
-  constructor(seed = 1337, boardCount = 1) {
+  constructor(seed = 1337, boardCount = 1, options: MatchOptions = {}) {
     this.initialBoardCount = Math.max(1, boardCount);
-    this.state = createInitialMatchState(seed, this.initialBoardCount);
+    this.matchOptions = {
+      allowedTowers: options.allowedTowers ? [...options.allowedTowers] : undefined,
+      enableContracts: options.enableContracts,
+    };
+    this.state = createInitialMatchState(seed, this.initialBoardCount, this.matchOptions);
     this.rng = new SeededRNG(seed);
   }
 
@@ -144,9 +155,19 @@ export class SimulationLoop {
     return this.setSpeed(this.state.speed === 1 ? 2 : 1);
   }
 
-  restart(seed?: number): SimEvent[] {
+  restart(seed?: number, options?: MatchOptions): SimEvent[] {
     const nextSeed = (seed ?? this.state.seed) >>> 0;
-    this.state = createInitialMatchState(nextSeed, this.initialBoardCount);
+    if (options !== undefined) {
+      this.matchOptions = {
+        allowedTowers: options.allowedTowers ? [...options.allowedTowers] : undefined,
+        enableContracts: options.enableContracts,
+      };
+    }
+    this.state = createInitialMatchState(
+      nextSeed,
+      this.initialBoardCount,
+      this.matchOptions,
+    );
     this.rng = new SeededRNG(nextSeed);
     this.accumulator = 0;
     return [{ type: 'MATCH_RESTARTED', seed: nextSeed, tick: 0 }];
@@ -282,7 +303,7 @@ export class SimulationLoop {
           break;
         }
         case 'RESTART_MATCH':
-          events.push(...this.restart(cmd.seed));
+          events.push(...this.restart(cmd.seed, cmd.options));
           break;
       }
     }

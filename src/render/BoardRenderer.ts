@@ -360,6 +360,7 @@ export class BoardRenderer {
   private viewportWidth = 1280;
   private viewportHeight = 720;
   private shakeIntensity = 0;
+  private screenShakeEnabled = true;
 
   constructor(stage: Container, map: MapDefinition) {
     this.map = map;
@@ -432,7 +433,16 @@ export class BoardRenderer {
     this.powerTargetMode = mode;
   }
 
+  setScreenShakeEnabled(enabled: boolean): void {
+    this.screenShakeEnabled = enabled;
+    if (!enabled) {
+      this.shakeIntensity = 0;
+      this.boardContainer.position.set(this.camera.originX, this.camera.originY);
+    }
+  }
+
   private addShake(amount: number): void {
+    if (!this.screenShakeEnabled) return;
     this.shakeIntensity = Math.min(7, Math.max(this.shakeIntensity, amount));
   }
 
@@ -733,7 +743,7 @@ export class BoardRenderer {
       this.viewportHeight,
       this.map.cols,
       this.map.rows,
-      { top: 116, right: 32, bottom: 108, left: 32 },
+      { top: 72, right: 28, bottom: 138, left: 28 },
     );
 
     this.boardContainer.position.set(this.camera.originX, this.camera.originY);

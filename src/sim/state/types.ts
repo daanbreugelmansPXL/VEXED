@@ -196,6 +196,11 @@ export interface EnemyEntity {
   triggeredThresholds: number[];
 }
 
+export interface MatchOptions {
+  allowedTowers?: readonly TowerTypeId[];
+  enableContracts?: boolean;
+}
+
 export interface BoardState {
   boardIndex: number;
   mapId: string;
@@ -221,6 +226,8 @@ export interface BoardState {
   offeredContracts: HexContractId[];
   activeContract: ActiveHexContract | null;
   spawnQueue: ScheduledSpawn[];
+  allowedTowers: TowerTypeId[] | null;
+  enableContracts: boolean;
   stats: RunStats;
 }
 

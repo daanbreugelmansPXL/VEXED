@@ -1,0 +1,438 @@
+.screen {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: rgba(7, 8, 12, 0.86);
+  backdrop-filter: blur(4px);
+  pointer-events: auto;
+}
+
+.scanlines {
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0.02) 0px,
+    rgba(255, 255, 255, 0.02) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+  pointer-events: none;
+}
+
+.panel {
+  position: relative;
+  z-index: 1;
+  width: min(980px, 100%);
+  max-height: calc(100vh - 36px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px 24px;
+  background: #0c0e15;
+  border: 1px solid rgba(200, 208, 224, 0.24);
+  clip-path: polygon(18px 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) 100%, 0 100%, 0 18px);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid rgba(200, 208, 224, 0.14);
+  padding-bottom: 12px;
+}
+
+.backBtn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: #141824;
+  border: 1px solid rgba(200, 208, 224, 0.28);
+  color: #e6eaf2;
+  padding: 7px 14px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  cursor: pointer;
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+}
+
+.backBtn:hover {
+  border-color: #00f5d4;
+}
+
+.title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 0.24em;
+  color: #f4f7ff;
+}
+
+.soulsPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: #121520;
+  border: 1px solid rgba(224, 169, 109, 0.45);
+  padding: 6px 12px;
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-size: 14px;
+  font-weight: 800;
+  color: #e0a96d;
+}
+
+.soulsTag {
+  font-size: 10px;
+  color: #9aa6c4;
+  letter-spacing: 0.1em;
+}
+
+.deckBar {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.deckLabel {
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #7d87a1;
+}
+
+.slots {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.slotBtn {
+  position: relative;
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 6px 10px;
+  background: #10131d;
+  border: 1px solid var(--slot-color, rgba(200, 208, 224, 0.22));
+  color: #e6eaf2;
+  cursor: pointer;
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+}
+
+.slotBtn:disabled {
+  cursor: default;
+}
+
+.slotLocked {
+  opacity: 0.5;
+  border-style: dashed;
+}
+
+.slotSelected {
+  box-shadow: 0 0 14px rgba(0, 245, 212, 0.25);
+}
+
+.slotIndex {
+  position: absolute;
+  top: 3px;
+  left: 7px;
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-size: 9px;
+  color: #7d87a1;
+}
+
+.slotName {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.slotLockInfo {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-size: 10px;
+  font-weight: 700;
+  color: #7d87a1;
+}
+
+.slotEmpty {
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-size: 10px;
+  color: #5b637a;
+}
+
+.workspace {
+  display: grid;
+  grid-template-columns: 1.55fr 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+.cardsGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.towerCard {
+  position: relative;
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 152px;
+  padding: 10px 12px;
+  background: #10131d;
+  border: 1px solid rgba(200, 208, 224, 0.2);
+  color: #e6eaf2;
+  cursor: pointer;
+  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+  transition: transform 110ms ease, border-color 110ms ease, box-shadow 110ms ease;
+}
+
+.towerCard:hover {
+  transform: translateY(-2px);
+  border-color: var(--card-accent);
+}
+
+.cardSelected {
+  border-color: var(--card-accent);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, #10131d 100%);
+  box-shadow: 0 0 18px rgba(168, 85, 247, 0.22);
+}
+
+.cardLocked {
+  opacity: 0.72;
+}
+
+.cardTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.aspectChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-size: 9px;
+  font-weight: 800;
+  color: var(--card-accent);
+}
+
+.cardCost {
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-size: 11px;
+  font-weight: 700;
+  color: #e0a96d;
+}
+
+.emblemWrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 0;
+}
+
+.cardBottom {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.cardName {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.equippedTag {
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-size: 9px;
+  font-weight: 800;
+  color: #00f5d4;
+  border: 1px solid rgba(0, 245, 212, 0.45);
+  background: rgba(0, 245, 212, 0.1);
+  padding: 1px 6px;
+}
+
+.lockTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-size: 10px;
+  font-weight: 800;
+  color: #e0a96d;
+  border: 1px solid rgba(224, 169, 109, 0.38);
+  padding: 1px 7px;
+}
+
+.tagMini {
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-size: 9px;
+  color: #7d87a1;
+  letter-spacing: 0.08em;
+}
+
+.showcase {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  background: #10131d;
+  border: 1px solid rgba(200, 208, 224, 0.24);
+  clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+}
+
+.showcaseHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.showcaseAspect {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.showcaseTag {
+  color: #7d87a1;
+}
+
+.showcaseName {
+  margin: 4px 0 0;
+  font-size: 17px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #f4f7ff;
+}
+
+.showcasePrice {
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-size: 14px;
+  font-weight: 800;
+  color: #e0a96d;
+}
+
+.previewWrap {
+  position: relative;
+  align-self: center;
+}
+
+.previewBadge {
+  position: absolute;
+  top: 6px;
+  left: 8px;
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: #00f5d4;
+  background: rgba(7, 8, 12, 0.8);
+  padding: 2px 5px;
+  border: 1px solid rgba(0, 245, 212, 0.3);
+}
+
+.statBars {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.statRow {
+  display: grid;
+  grid-template-columns: 52px 1fr 42px;
+  align-items: center;
+  gap: 8px;
+}
+
+.statLabel {
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-size: 10px;
+  font-weight: 700;
+  color: #8f9bb8;
+}
+
+.barTrack {
+  height: 6px;
+  background: #07080c;
+  border: 1px solid rgba(200, 208, 224, 0.16);
+}
+
+.barFill {
+  height: 100%;
+  transition: width 160ms ease;
+}
+
+.statNum {
+  text-align: right;
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-size: 11px;
+  font-weight: 700;
+  color: #e6eaf2;
+}
+
+.actionBtn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 11px 16px;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  cursor: pointer;
+  border: 1px solid rgba(200, 208, 224, 0.3);
+  clip-path: polygon(9px 0, 100% 0, calc(100% - 9px) 100%, 0 100%);
+}
+
+.actionBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.actionUnlock {
+  background: rgba(224, 169, 109, 0.16);
+  border-color: #e0a96d;
+  color: #f3cfa1;
+}
+
+.actionEquip {
+  background: rgba(0, 245, 212, 0.16);
+  border-color: #00f5d4;
+  color: #f4f7ff;
+}
+
+.actionRemove {
+  background: rgba(230, 25, 56, 0.16);
+  border-color: #e61938;
+  color: #ffb3be;
+}

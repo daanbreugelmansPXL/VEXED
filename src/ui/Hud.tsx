@@ -1,36 +1,44 @@
-import type { HoveredTile } from '../render/BoardRenderer';
-import { getWaveDefinition, type WavePreviewTag } from '../sim/data/waves';
+import type { LanguageCode } from '../profile/storage';
 import type { BoardStatus, SimSpeed } from '../sim/state/types';
-import { ECO_INTERVAL_TICKS, TITHE_COOLDOWN_TICKS } from '../sim/systems/economy';
+import { ECO_INTERVAL_TICKS } from '../sim/systems/economy';
+import { getStrings } from './i18n';
+import {
+  IconAudioOff,
+  IconAudioOn,
+  IconFastForward,
+  IconHeartCore,
+  IconHome,
+  IconNextWave,
+  IconPause,
+  IconPlay,
+  IconSoulCoin,
+  IconVexOrb,
+  IconWaveFlag,
+} from './icons';
 import styles from './Hud.module.css';
 
 export interface HudProps {
-  seed: number;
-  tick: number;
+  lang: LanguageCode;
   status: BoardStatus;
   currentWave: number;
   maxWaves: number;
   waveTimerTicks: number;
   ecoTimerTicks: number;
-  titheCooldownTicks: number;
   cash: number;
   eco: number;
   vex: number;
   maxVex: number;
   hp: number;
-  maxHp: number;
-  canTithe: boolean;
   canEarlyCall: boolean;
   earlyCallBonusCash: number;
   paused: boolean;
   speed: SimSpeed;
   muted: boolean;
-  hoveredTile: HoveredTile | null;
-  onTriggerTithe: () => void;
   onCallWaveEarly: () => void;
   onTogglePause: () => void;
   onToggleSpeed: () => void;
   onToggleMute: () => void;
+  onHome: () => void;
 }
 
 function formatClock(ticks: number): string {
@@ -40,280 +48,163 @@ function formatClock(ticks: number): string {
   return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
-function tagClass(tag: WavePreviewTag): string {
-  switch (tag) {
-    case 'SWARM':
-      return styles.tagSwarm ?? '';
-    case 'ARMORED':
-      return styles.tagArmored ?? '';
-    case 'SHIELD':
-      return styles.tagShield ?? '';
-    case 'CLOAK':
-      return styles.tagCloak ?? '';
-    case 'BRUTE':
-      return styles.tagBrute ?? '';
-    case 'MINI-BOSS':
-      return styles.tagMiniBoss ?? '';
-    case 'BOSS':
-      return styles.tagBoss ?? '';
-  }
-}
-
 export function Hud({
-  seed,
-  tick,
+  lang,
   status,
   currentWave,
   maxWaves,
   waveTimerTicks,
   ecoTimerTicks,
-  titheCooldownTicks,
   cash,
   eco,
   vex,
   maxVex,
   hp,
-  maxHp,
-  canTithe,
   canEarlyCall,
   earlyCallBonusCash,
   paused,
   speed,
   muted,
-  hoveredTile,
-  onTriggerTithe,
   onCallWaveEarly,
   onTogglePause,
   onToggleSpeed,
   onToggleMute,
+  onHome,
 }: HudProps) {
-  const isBuildable =
-    hoveredTile !== null &&
-    (hoveredTile.tileType === 'BUILD' || hoveredTile.tileType === 'CONDUIT');
+  const s = getStrings(lang);
 
-  const dotClass =
-    hoveredTile === null
-      ? styles.statusDot
-      : isBuildable
-        ? `${styles.statusDot} ${styles.dotValid}`
-        : `${styles.statusDot} ${styles.dotInvalid}`;
-
-  const ecoProgressPct =
-    ((ECO_INTERVAL_TICKS - ecoTimerTicks) / ECO_INTERVAL_TICKS) * 100;
-  const vexProgressPct = Math.max(0, Math.min(100, (vex / maxVex) * 100));
-  const titheCooldownPct =
-    (titheCooldownTicks / TITHE_COOLDOWN_TICKS) * 100;
-
-  // Show active (or W1 in PREP) + next 2 upcoming waves
-  const startForecastWave = status === 'PREP' ? 1 : Math.max(1, currentWave);
-  const forecastWaves: number[] = [];
-  for (let w = startForecastWave; w <= Math.min(maxWaves, startForecastWave + 2); w += 1) {
-    forecastWaves.push(w);
-  }
+  const ecoFrac = Math.max(
+    0,
+    Math.min(1, (ECO_INTERVAL_TICKS - ecoTimerTicks) / ECO_INTERVAL_TICKS),
+  );
+  const ringR = 9;
+  const ringCirc = 2 * Math.PI * ringR;
+  const ringOffset = ringCirc * (1 - ecoFrac);
+  const vexPct = Math.max(0, Math.min(100, Math.round((vex / maxVex) * 100)));
 
   return (
-    <div className={styles.overlay}>
-      <header className={styles.topHud}>
-        <div className={styles.topRow}>
-          <div className={styles.brandCluster}>
-            <span className={styles.accentStrip} aria-hidden="true" />
-            <h1 className={styles.title}>VEXED</h1>
-            <span className={styles.divider} aria-hidden="true" />
-            <div className={styles.waveReadout}>
-              {status === 'PREP' ? (
-                <>
-                  <span className={`${styles.waveLabel} ${styles.prepLabel}`}>
-                    PREP
-                  </span>
-                  <span className={styles.waveTimer}>
-                    {formatClock(waveTimerTicks)}
-                  </span>
-                </>
-              ) : (
-                <>
-                  <span className={styles.waveLabel}>
-                    WAVE {currentWave}/{maxWaves}
-                  </span>
-                  {currentWave < maxWaves && status === 'PLAYING' ? (
-                    <span className={styles.waveTimer}>
-                      {formatClock(waveTimerTicks)}
-                    </span>
-                  ) : null}
-                </>
-              )}
-              <span className={styles.tickSmall}>T{tick}</span>
-              <span className={styles.seedBadge}>#{seed}</span>
-            </div>
-          </div>
+    <header className={styles.topHud} aria-label="Match HUD">
+      {/* Top-Left: 3 Iconic Core Meters */}
+      <div className={styles.leftCluster}>
+        <div className={styles.meterPill} title="Sanctum HP">
+          <IconHeartCore size={18} />
+          <span className={`${styles.meterVal} ${styles.hpVal}`}>{hp}</span>
+        </div>
 
-          <div className={styles.economyCluster} aria-label="Economy status">
-            <div className={styles.statPill}>
-              <div className={styles.statHeader}>
-                <span className={styles.statLabel}>CASH</span>
-                <span className={`${styles.statValue} ${styles.gold}`}>{cash}</span>
-              </div>
-            </div>
+        <div className={styles.divider} aria-hidden="true" />
 
-            <div className={styles.statPill}>
-              <div className={styles.statHeader}>
-                <span className={styles.statLabel}>ECO</span>
-                <span className={`${styles.statValue} ${styles.gold}`}>+{eco}</span>
-              </div>
-              <div className={styles.progressTrack} aria-label="Eco 6s cycle">
-                <div
-                  className={styles.progressFillEco}
-                  style={{ width: `${Math.max(0, Math.min(100, ecoProgressPct))}%` }}
-                />
-              </div>
-            </div>
-
-            <div className={styles.statPill}>
-              <div className={styles.statHeader}>
-                <span className={styles.statLabel}>VEX</span>
-                <span className={`${styles.statValue} ${styles.vex}`}>
-                  {Math.floor(vex)}
-                  <span className={styles.statSub}>/{maxVex}</span>
-                </span>
-              </div>
-              <div className={styles.progressTrack} aria-label="Vex meter">
-                <div
-                  className={styles.progressFillVex}
-                  style={{ width: `${vexProgressPct}%` }}
-                />
-              </div>
-            </div>
-
-            <div className={styles.statPill}>
-              <div className={styles.statHeader}>
-                <span className={styles.statLabel}>HP</span>
-                <span className={`${styles.statValue} ${styles.hp}`}>
-                  {hp}
-                  <span className={styles.statSub}>/{maxHp}</span>
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div className={styles.controlsCluster}>
-            <button
-              type="button"
-              className={`${styles.btn} ${canTithe ? styles.btnTitheReady : ''}`}
-              disabled={!canTithe}
-              onClick={onTriggerTithe}
-              title="Spend 60 Cash for +12 Eco and spawn 3 Tithe Wisps"
-            >
-              {titheCooldownTicks > 0 ? (
-                <span
-                  className={styles.cooldownFill}
-                  style={{ width: `${titheCooldownPct}%` }}
-                  aria-hidden="true"
-                />
-              ) : null}
-              <span className={styles.btnContent}>
-                <span>
-                  {titheCooldownTicks > 0
-                    ? `TITHE ${(titheCooldownTicks / 60).toFixed(1)}s`
-                    : 'SOUL TITHE'}
-                </span>
-                <span className={styles.keyHint}>T</span>
-              </span>
-            </button>
-
-            <button
-              type="button"
-              className={`${styles.btn} ${canEarlyCall ? styles.btnEarlyReady : ''}`}
-              disabled={!canEarlyCall}
-              onClick={onCallWaveEarly}
-              title="Start next wave early once current wave spawns finish"
-            >
-              <span className={styles.btnContent}>
-                <span>{status === 'PREP' ? 'START WAVE' : 'EARLY CALL'}</span>
-                {status === 'PLAYING' && canEarlyCall ? (
-                  <span className={styles.btnSubBonus}>+{earlyCallBonusCash}C</span>
-                ) : null}
-                <span className={styles.keyHint}>N</span>
-              </span>
-            </button>
-
-            <button
-              type="button"
-              className={`${styles.btn} ${paused ? styles.btnPaused : styles.btnLive}`}
-              onClick={onTogglePause}
-              aria-pressed={paused}
-            >
-              <span className={styles.btnContent}>
-                <span>{paused ? 'PLAY' : 'PAUSE'}</span>
-                <span className={styles.keyHint}>SPACE</span>
-              </span>
-            </button>
-
-            <button
-              type="button"
-              className={`${styles.btn} ${speed === 2 ? styles.btnBoost : ''}`}
-              onClick={onToggleSpeed}
-              aria-label={`Simulation speed ${speed}x`}
-            >
-              <span className={styles.btnContent}>{speed}×</span>
-            </button>
-
-            <button
-              type="button"
-              className={`${styles.btn} ${muted ? styles.btnMuted : ''}`}
-              onClick={onToggleMute}
-              aria-pressed={muted}
-              title="Toggle procedural audio [M]"
-            >
-              <span className={styles.btnContent}>
-                <span>{muted ? 'MUTED' : 'SFX'}</span>
-                <span className={styles.keyHint}>M</span>
-              </span>
-            </button>
+        <div className={styles.meterPill} title={`Cash · ${s.ecoCycle} +${eco}`}>
+          <IconSoulCoin size={18} />
+          <span className={`${styles.meterVal} ${styles.cashVal}`}>{cash}</span>
+          <div className={styles.ecoWrap}>
+            <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+              <circle
+                cx="12"
+                cy="12"
+                r={ringR}
+                fill="none"
+                stroke="rgba(224,169,109,0.2)"
+                strokeWidth="2.5"
+              />
+              <circle
+                cx="12"
+                cy="12"
+                r={ringR}
+                fill="none"
+                stroke="#E0A96D"
+                strokeWidth="2.5"
+                strokeDasharray={ringCirc}
+                strokeDashoffset={ringOffset}
+                strokeLinecap="butt"
+                transform="rotate(-90 12 12)"
+              />
+            </svg>
+            <span className={styles.ecoVal}>+{eco}</span>
           </div>
         </div>
 
-        <div className={styles.waveForecastRow} aria-label="Wave forecast">
-          {forecastWaves.map((wNum) => {
-            const def = getWaveDefinition(wNum);
-            if (!def) return null;
-            const isActive = status === 'PLAYING' && wNum === currentWave;
-            return (
-              <div
-                key={wNum}
-                className={`${styles.forecastCard} ${isActive ? styles.forecastActive : ''}`}
-              >
-                <span className={styles.forecastWave}>
-                  {isActive ? `NOW W${wNum}` : `W${wNum}`}
-                </span>
-                <div className={styles.tagList}>
-                  {def.previewTags.map((tag) => (
-                    <span key={tag} className={`${styles.tag} ${tagClass(tag)}`}>
-                      {tag}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </header>
+        <div className={styles.divider} aria-hidden="true" />
 
-      <footer className={styles.bottomBar}>
-        <div className={styles.bottomBadges}>
-          <div className={styles.debugBadge} aria-live="polite">
-            <span className={dotClass} aria-hidden="true" />
-            {hoveredTile ? (
-              <span>
-                TILE ({hoveredTile.x}, {hoveredTile.y}) · {hoveredTile.tileType}
-              </span>
-            ) : (
-              <span className={styles.muted}>TILE (—, —) · HOVER ARENA</span>
-            )}
-          </div>
-          <div className={styles.hintBadge}>
-            1–6 BUILD · Q/W/E POWERS · RMB/ESC CANCEL
-          </div>
+        <div className={styles.meterPill} title={s.vexPower}>
+          <IconVexOrb size={18} />
+          <span className={`${styles.meterVal} ${styles.vexVal}`}>{vexPct}%</span>
         </div>
-      </footer>
-    </div>
+      </div>
+
+      {/* Top-Right: Wave Counter + Icon Controls */}
+      <div className={styles.rightCluster}>
+        <div className={styles.wavePill}>
+          <IconWaveFlag size={15} />
+          {status === 'PREP' ? (
+            <span className={styles.prepText}>
+              {s.prep} {formatClock(waveTimerTicks)}
+            </span>
+          ) : (
+            <span className={styles.waveText}>
+              {s.wave} {currentWave}/{maxWaves}
+            </span>
+          )}
+        </div>
+
+        <button
+          type="button"
+          className={`${styles.iconBtn} ${canEarlyCall ? styles.iconBtnReady : ''}`}
+          disabled={!canEarlyCall}
+          onClick={onCallWaveEarly}
+          title={`${s.nextWave} [N]`}
+          aria-label={s.nextWave}
+        >
+          <IconNextWave size={16} />
+          {status === 'PLAYING' && canEarlyCall && earlyCallBonusCash > 0 ? (
+            <span className={styles.bonusBadge}>+{earlyCallBonusCash}</span>
+          ) : (
+            <span className={styles.hotkeyPip}>N</span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          className={`${styles.iconBtn} ${speed === 2 ? styles.iconBtnActive : ''}`}
+          onClick={onToggleSpeed}
+          title={`Speed ${speed}×`}
+          aria-label={`Speed ${speed}x`}
+        >
+          <IconFastForward size={15} />
+          <span className={styles.speedText}>{speed}×</span>
+        </button>
+
+        <button
+          type="button"
+          className={`${styles.iconBtn} ${paused ? styles.iconBtnPaused : ''}`}
+          onClick={onTogglePause}
+          aria-pressed={paused}
+          title="Pause / Play [Space]"
+          aria-label="Pause or Play"
+        >
+          {paused ? <IconPlay size={16} /> : <IconPause size={16} />}
+        </button>
+
+        <button
+          type="button"
+          className={`${styles.iconBtn} ${muted ? styles.iconBtnMuted : ''}`}
+          onClick={onToggleMute}
+          aria-pressed={muted}
+          title="Audio [M]"
+          aria-label="Toggle Audio"
+        >
+          {muted ? <IconAudioOff size={16} /> : <IconAudioOn size={16} />}
+        </button>
+
+        <button
+          type="button"
+          className={styles.iconBtn}
+          onClick={onHome}
+          title={s.home}
+          aria-label={s.home}
+        >
+          <IconHome size={16} />
+        </button>
+      </div>
+    </header>
   );
 }

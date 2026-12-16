@@ -1,478 +1,168 @@
-.overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 10;
-  pointer-events: none;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding: 12px 18px;
-}
-
 .topHud {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.topRow {
-  display: flex;
-  align-items: stretch;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.brandCluster {
+  position: fixed;
+  top: 10px;
+  left: 14px;
+  right: 14px;
+  z-index: 14;
   display: flex;
   align-items: center;
-  gap: 11px;
-  background: rgba(17, 20, 28, 0.9);
-  border: 1px solid #2a3042;
-  padding: 6px 13px;
-  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+  justify-content: space-between;
+  gap: 12px;
+  pointer-events: none;
 }
 
-.accentStrip {
-  width: 4px;
-  height: 20px;
-  background: linear-gradient(180deg, #9d4edd 0%, #00f5d4 100%);
+.leftCluster {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 16px;
+  background: rgba(10, 12, 18, 0.9);
+  border: 1px solid rgba(200, 208, 224, 0.24);
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
 }
 
-.title {
-  margin: 0;
-  font-size: 15px;
+.meterPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.meterVal {
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 16px;
   font-weight: 800;
-  letter-spacing: 0.22em;
-  color: #f3f6fc;
+  letter-spacing: 0.04em;
+}
+
+.hpVal {
+  color: #ff4d67;
+}
+
+.cashVal {
+  color: #e0a96d;
+}
+
+.vexVal {
+  color: #d8b4fe;
+}
+
+.ecoWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 3px;
+}
+
+.ecoVal {
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-size: 12px;
+  font-weight: 800;
+  color: #e0a96d;
 }
 
 .divider {
   width: 1px;
-  height: 18px;
-  background: #2a3042;
+  height: 20px;
+  background: rgba(200, 208, 224, 0.16);
 }
 
-.waveReadout {
-  display: flex;
-  align-items: baseline;
+.rightCluster {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.wavePill {
+  display: inline-flex;
+  align-items: center;
   gap: 8px;
+  padding: 7px 14px;
+  background: rgba(10, 12, 18, 0.92);
+  border: 1px solid rgba(200, 208, 224, 0.26);
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
   font-family: 'Consolas', 'JetBrains Mono', monospace;
-  font-variant-numeric: tabular-nums;
-}
-
-.waveLabel {
   font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  color: #e6eaf2;
+  font-weight: 800;
+  letter-spacing: 0.12em;
 }
 
-.prepLabel {
+.waveText {
+  color: #f4f7ff;
+}
+
+.prepText {
   color: #00f5d4;
 }
 
-.waveTimer {
-  font-size: 12px;
-  color: #8f9bb8;
-}
-
-.tickSmall {
-  font-size: 10px;
-  color: #6b748e;
-  letter-spacing: 0.08em;
-}
-
-.seedBadge {
-  font-size: 10px;
-  font-weight: 700;
-  color: #e0a96d;
-  border: 1px solid #2a3042;
-  background: rgba(13, 15, 20, 0.72);
-  padding: 1px 5px;
-  letter-spacing: 0.05em;
-}
-
-.economyCluster {
-  display: flex;
-  align-items: stretch;
-  gap: 8px;
-}
-
-.statPill {
+.iconBtn {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 3px;
-  background: rgba(17, 20, 28, 0.9);
-  border: 1px solid #2a3042;
-  padding: 5px 11px;
-  min-width: 96px;
-}
-
-.statHeader {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.statLabel {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.13em;
-  color: #7d87a1;
-}
-
-.statValue {
-  font-family: 'Consolas', 'JetBrains Mono', monospace;
-  font-variant-numeric: tabular-nums;
-  font-size: 14px;
-  font-weight: 700;
-}
-
-.statSub {
-  font-size: 11px;
-  font-weight: 500;
-  color: #7d87a1;
-}
-
-.progressTrack {
-  width: 100%;
-  height: 3px;
-  background: #0d0f14;
-  border: 1px solid #232838;
-  overflow: hidden;
-}
-
-.progressFillEco {
-  height: 100%;
-  background: #e0a96d;
-  transition: width 60ms linear;
-}
-
-.progressFillVex {
-  height: 100%;
-  background: linear-gradient(90deg, #9d4edd 0%, #00f5d4 100%);
-  transition: width 60ms linear;
-}
-
-.gold {
-  color: #e0a96d;
-}
-
-.vex {
-  color: #c77dff;
-}
-
-.hp {
-  color: #ff3b30;
-}
-
-.controlsCluster {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  pointer-events: auto;
-}
-
-.btn {
-  position: relative;
-  overflow: hidden;
   appearance: none;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  background: rgba(26, 30, 41, 0.94);
+  justify-content: center;
+  gap: 4px;
+  min-width: 36px;
+  height: 36px;
+  padding: 0 9px;
+  background: rgba(14, 17, 26, 0.92);
+  border: 1px solid rgba(200, 208, 224, 0.24);
   color: #e6eaf2;
-  border: 1px solid #2a3042;
-  padding: 6px 12px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   cursor: pointer;
-  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease,
-    opacity 120ms ease;
+  clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+  transition: border-color 110ms ease, background-color 110ms ease, color 110ms ease;
 }
 
-.btn:hover:not(:disabled) {
+.iconBtn:hover:not(:disabled) {
   border-color: #00f5d4;
-  background: #212636;
+  background: #1b2030;
 }
 
-.btn:focus-visible {
-  outline: 2px solid #00f5d4;
-  outline-offset: 2px;
-}
-
-.btn:disabled {
-  opacity: 0.48;
+.iconBtn:disabled {
+  opacity: 0.4;
   cursor: not-allowed;
 }
 
-.btnContent {
-  position: relative;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
+.iconBtnReady {
+  border-color: rgba(0, 245, 212, 0.72);
+  color: #00f5d4;
 }
 
-.cooldownFill {
-  position: absolute;
-  inset: 0 auto 0 0;
-  background: rgba(255, 149, 0, 0.24);
-  pointer-events: none;
+.iconBtnActive {
+  border-color: #a855f7;
+  background: rgba(168, 85, 247, 0.22);
+  color: #e9d5ff;
 }
 
-.btnTitheReady {
-  border-color: rgba(224, 169, 109, 0.75);
-  color: #f3cfa1;
-}
-
-.btnEarlyReady {
-  border-color: rgba(0, 245, 212, 0.7);
-  color: #b8fff4;
-}
-
-.btnSubBonus {
-  font-family: 'Consolas', 'JetBrains Mono', monospace;
-  font-size: 10px;
-  color: #e0a96d;
-}
-
-.btnPaused {
+.iconBtnPaused {
   border-color: #ff9500;
   color: #ff9500;
 }
 
-.btnLive {
-  border-color: rgba(0, 245, 212, 0.45);
-}
-
-.btnBoost {
-  border-color: #9d4edd;
-  color: #d6a4ff;
-  background: rgba(157, 78, 221, 0.16);
-}
-
-.btnMuted {
-  border-color: #3a4157;
+.iconBtnMuted {
+  border-color: rgba(230, 25, 56, 0.55);
   color: #7d87a1;
 }
 
-.keyHint {
+.speedText {
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.bonusBadge {
   font-family: 'Consolas', 'JetBrains Mono', monospace;
   font-size: 10px;
-  color: #7d87a1;
-  border: 1px solid #2a3042;
-  padding: 1px 4px;
+  font-weight: 800;
+  color: #e0a96d;
 }
 
-.waveForecastRow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.forecastCard {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  background: rgba(17, 20, 28, 0.85);
-  border: 1px solid #262c3d;
-  padding: 4px 10px;
-}
-
-.forecastActive {
-  border-color: #495473;
-  background: rgba(24, 28, 40, 0.92);
-}
-
-.forecastWave {
+.hotkeyPip {
   font-family: 'Consolas', 'JetBrains Mono', monospace;
-  font-size: 11px;
-  font-weight: 700;
-  color: #9aa6c4;
-}
-
-.tagList {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.tag {
   font-size: 9px;
   font-weight: 800;
-  letter-spacing: 0.09em;
-  padding: 2px 6px;
-  border: 1px solid currentColor;
-  background: rgba(13, 15, 20, 0.75);
-}
-
-.tagSwarm {
-  color: #ff9500;
-}
-
-.tagArmored {
-  color: #8d99ae;
-}
-
-.tagShield {
-  color: #00f5d4;
-}
-
-.tagCloak {
-  color: #c77dff;
-  background: rgba(157, 78, 221, 0.16);
-}
-
-.tagBrute {
-  color: #ff3b30;
-}
-
-.tagMiniBoss {
-  color: #e0a96d;
-  background: rgba(224, 169, 109, 0.14);
-}
-
-.tagBoss {
-  color: #ff3b30;
-  background: rgba(255, 59, 48, 0.18);
-}
-
-.bannerBackdrop {
-  position: fixed;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(9, 11, 16, 0.65);
-  pointer-events: auto;
-  z-index: 20;
-}
-
-.bannerCard {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 14px;
-  min-width: 340px;
-  padding: 24px 32px;
-  background: #11141c;
-  border: 1px solid #2a3042;
-  clip-path: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px);
-}
-
-.bannerVictory {
-  border-color: #00f5d4;
-  box-shadow: 0 0 36px rgba(0, 245, 212, 0.18);
-}
-
-.bannerDefeat {
-  border-color: #ff3b30;
-  box-shadow: 0 0 36px rgba(255, 59, 48, 0.2);
-}
-
-.bannerTitle {
-  margin: 0;
-  font-size: 22px;
-  font-weight: 800;
-  letter-spacing: 0.16em;
-}
-
-.bannerVictoryTitle {
-  color: #00f5d4;
-}
-
-.bannerDefeatTitle {
-  color: #ff3b30;
-}
-
-.bannerStats {
-  display: flex;
-  gap: 18px;
-  font-family: 'Consolas', 'JetBrains Mono', monospace;
-  font-size: 13px;
-  color: #a9b4cf;
-}
-
-.restartBtn {
-  appearance: none;
-  background: rgba(26, 30, 41, 0.98);
-  color: #f3f6fc;
-  border: 1px solid #00f5d4;
-  padding: 9px 24px;
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  cursor: pointer;
-}
-
-.restartBtn:hover {
-  background: rgba(0, 245, 212, 0.16);
-}
-
-.bottomBar {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 66px;
-}
-
-.bottomBadges {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 5px;
-}
-
-.debugBadge {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  background: rgba(17, 20, 28, 0.88);
-  border: 1px solid #2a3042;
-  padding: 6px 12px;
-  font-family: 'Consolas', 'JetBrains Mono', monospace;
-  font-variant-numeric: tabular-nums;
-  font-size: 12px;
-  letter-spacing: 0.06em;
-  color: #c7d0e6;
-}
-
-.hintBadge {
-  background: rgba(17, 20, 28, 0.82);
-  border: 1px solid #242938;
-  padding: 6px 10px;
-  font-family: 'Consolas', 'JetBrains Mono', monospace;
-  font-size: 11px;
-  letter-spacing: 0.05em;
   color: #7d87a1;
-}
-
-.statusDot {
-  width: 7px;
-  height: 7px;
-  background: #46506b;
-}
-
-.dotValid {
-  background: #00f5d4;
-  box-shadow: 0 0 8px rgba(0, 245, 212, 0.7);
-}
-
-.dotInvalid {
-  background: #ff3b30;
-  box-shadow: 0 0 8px rgba(255, 59, 48, 0.7);
-}
-
-.muted {
-  color: #6b748e;
 }

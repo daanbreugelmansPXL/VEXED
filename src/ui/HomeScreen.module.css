@@ -1,0 +1,175 @@
+.screen {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 40px clamp(28px, 7vw, 110px);
+  pointer-events: auto;
+}
+
+.vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+      circle at 72% 48%,
+      rgba(16, 18, 26, 0.25) 0%,
+      rgba(7, 8, 12, 0.88) 72%
+    ),
+    linear-gradient(90deg, rgba(7, 8, 12, 0.94) 0%, rgba(7, 8, 12, 0.45) 55%, rgba(7, 8, 12, 0.65) 100%);
+  pointer-events: none;
+}
+
+.scanlines {
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0.022) 0px,
+    rgba(255, 255, 255, 0.022) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+  pointer-events: none;
+}
+
+.content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 36px;
+  width: min(410px, 100%);
+}
+
+.heroBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chromeTag {
+  align-self: flex-start;
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  color: #c8d0e0;
+  border-left: 3px solid #e61938;
+  padding: 3px 10px;
+  background: rgba(16, 18, 26, 0.72);
+}
+
+.logo {
+  margin: 0;
+  font-size: clamp(46px, 6vw, 66px);
+  font-weight: 900;
+  letter-spacing: 0.28em;
+  line-height: 1;
+  color: #f4f7ff;
+  text-shadow: 0 0 28px rgba(168, 85, 247, 0.35), 2px 2px 0 #181c28;
+}
+
+.tagline {
+  margin: 0;
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.26em;
+  color: #a855f7;
+}
+
+.menuStack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pspBtn {
+  position: relative;
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 15px 22px;
+  background: rgba(16, 18, 26, 0.92);
+  border: 1px solid rgba(200, 208, 224, 0.25);
+  color: #e6eaf2;
+  cursor: pointer;
+  clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
+  transition: transform 140ms ease, border-color 140ms ease, background-color 140ms ease;
+  overflow: hidden;
+}
+
+.pspBtn:hover {
+  transform: translateX(8px);
+  border-color: #c8d0e0;
+  background: rgba(24, 28, 40, 0.98);
+}
+
+.pspPrimary {
+  border-color: rgba(230, 25, 56, 0.72);
+  background: linear-gradient(90deg, rgba(230, 25, 56, 0.22) 0%, rgba(16, 18, 26, 0.94) 70%);
+}
+
+.pspPrimary:hover {
+  border-color: #e61938;
+  box-shadow: 0 0 24px rgba(230, 25, 56, 0.28);
+}
+
+.btnAccent {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: #a855f7;
+  transition: width 140ms ease, background-color 140ms ease;
+}
+
+.pspPrimary .btnAccent {
+  background: #e61938;
+}
+
+.pspBtn:hover .btnAccent {
+  width: 7px;
+  background: #00f5d4;
+}
+
+.pspPrimary:hover .btnAccent {
+  background: #e61938;
+}
+
+.btnIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #c8d0e0;
+}
+
+.pspPrimary .btnIcon {
+  color: #ff4d67;
+}
+
+.btnLabel {
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+
+.soulsPill {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-size: 13px;
+  font-weight: 700;
+  color: #e0a96d;
+  border: 1px solid rgba(224, 169, 109, 0.38);
+  background: rgba(7, 8, 12, 0.8);
+  padding: 4px 10px;
+}

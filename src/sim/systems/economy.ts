@@ -150,3 +150,13 @@ export function stepBoardEconomy(board: BoardState, currentTick: number): SimEve
 
   return events;
 }
+
+export function computeRunSoulsEarned(
+  board: Pick<BoardState, 'currentWave' | 'status' | 'stats'>,
+): number {
+  return Math.round(
+    board.currentWave * 15 +
+      (board.status === 'VICTORY' ? 120 : 0) +
+      board.stats.vexedKills * 0.5,
+  );
+}

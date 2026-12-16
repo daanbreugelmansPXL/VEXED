@@ -28,6 +28,11 @@ export function offerContractsForWave(
   rng: SeededRNG | undefined,
   tick: number,
 ): SimEvent[] {
+  if (!board.enableContracts) {
+    board.offeredContracts = [];
+    return [];
+  }
+
   const isEvenOfferWave =
     waveNumber >= 2 && waveNumber <= 14 && waveNumber % 2 === 0;
 

@@ -1,7 +1,7 @@
 import type { HexContractId } from '../data/contracts';
 import type { TowerTypeId } from '../data/towers';
 import type { UpgradePath } from '../data/upgrades';
-import type { SimSpeed, TargetingMode } from '../state/types';
+import type { MatchOptions, SimSpeed, TargetingMode } from '../state/types';
 
 export type Command =
   | { type: 'SET_PAUSE'; paused: boolean }
@@ -56,4 +56,4 @@ export type Command =
       power: 'CATACLYSM';
     }
   | { type: 'DEBUG_SMITE_ENEMY'; boardIndex?: number; enemyId: string; damage?: number }
-  | { type: 'RESTART_MATCH'; seed?: number };
+  | { type: 'RESTART_MATCH'; seed?: number; options?: MatchOptions };

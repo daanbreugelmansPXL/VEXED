@@ -25,6 +25,9 @@ export function canPlaceTower(
   if (board.status !== 'PREP' && board.status !== 'PLAYING') {
     return false;
   }
+  if (board.allowedTowers !== null && !board.allowedTowers.includes(towerType)) {
+    return false;
+  }
   if (!isInBounds(map, gx, gy)) {
     return false;
   }

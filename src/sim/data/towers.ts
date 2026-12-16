@@ -13,10 +13,13 @@ export type TowerAttackKind =
   | 'MELEE_CLEAVE'
   | 'CHAIN_LIGHTNING';
 
+export type TowerAspect = 'ASH' | 'VOID' | 'BONE' | 'MIRE';
+
 export interface TowerDefinition {
   readonly id: TowerTypeId;
   readonly name: string;
   readonly tag: string;
+  readonly aspect: TowerAspect;
   readonly accentHex: string;
   readonly cost: number;
   readonly range: number;
@@ -52,6 +55,7 @@ export const TOWER_DEFINITIONS: Readonly<Record<TowerTypeId, TowerDefinition>> =
     id: 'CINDER_SPIRE',
     name: 'Cinder Spire',
     tag: 'BURN',
+    aspect: 'ASH',
     accentHex: '#FF9500',
     cost: 130,
     range: 2.8,
@@ -67,6 +71,7 @@ export const TOWER_DEFINITIONS: Readonly<Record<TowerTypeId, TowerDefinition>> =
     id: 'TAR_CENSER',
     name: 'Tar Censer',
     tag: 'SLOW',
+    aspect: 'MIRE',
     accentHex: '#6C757D',
     cost: 110,
     range: 2.4,
@@ -82,6 +87,7 @@ export const TOWER_DEFINITIONS: Readonly<Record<TowerTypeId, TowerDefinition>> =
     id: 'SHARD_RAIL',
     name: 'Shard Rail',
     tag: 'PIERCE',
+    aspect: 'BONE',
     accentHex: '#00F5D4',
     cost: 140,
     range: 4.2,
@@ -96,6 +102,7 @@ export const TOWER_DEFINITIONS: Readonly<Record<TowerTypeId, TowerDefinition>> =
     id: 'LANTERN_WARD',
     name: 'Lantern Ward',
     tag: 'TRUE SIGHT',
+    aspect: 'VOID',
     accentHex: '#72EFDD',
     cost: 120,
     range: 3.2,
@@ -108,6 +115,7 @@ export const TOWER_DEFINITIONS: Readonly<Record<TowerTypeId, TowerDefinition>> =
     id: 'BONE_REAPER',
     name: 'Bone Reaper',
     tag: 'CLEAVE',
+    aspect: 'BONE',
     accentHex: '#FF3B30',
     cost: 135,
     range: 1.7,
@@ -120,6 +128,7 @@ export const TOWER_DEFINITIONS: Readonly<Record<TowerTypeId, TowerDefinition>> =
     id: 'HEX_CONDUIT',
     name: 'Hex Conduit',
     tag: 'CHAIN',
+    aspect: 'VOID',
     accentHex: '#9D4EDD',
     cost: 155,
     range: 3.0,

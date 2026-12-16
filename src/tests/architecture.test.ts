@@ -33,6 +33,7 @@ describe('Architecture isolation (src/sim/)', () => {
       { label: 'Date.now', regex: /\bDate\.now\b/ },
       { label: 'AudioContext', regex: /\bAudioContext\b/ },
       { label: 'webkitAudioContext', regex: /\bwebkitAudioContext\b/ },
+      { label: 'localStorage', regex: /\blocalStorage\b/ },
     ];
 
     for (const file of files) {

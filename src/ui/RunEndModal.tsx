@@ -1,8 +1,11 @@
+import { formatDurationTicks, type LanguageCode } from '../profile/storage';
 import type { RunStats } from '../sim/state/types';
+import { getStrings } from './i18n';
+import { IconArmory, IconHome, IconSoulCoin } from './icons';
 import styles from './RunEndModal.module.css';
-import { formatDurationTicks } from './storage';
 
 export interface RunEndModalProps {
+  lang: LanguageCode;
   status: 'VICTORY' | 'DEFEAT';
   seed: number;
   currentWave: number;
@@ -10,13 +13,16 @@ export interface RunEndModalProps {
   hp: number;
   maxHp: number;
   stats: RunStats;
+  soulsEarned: number;
+  newlyUnlockedSlots: number;
   isNewRecord: boolean;
   onRetrySameSeed: () => void;
-  onNewRandomSeed: () => void;
-  onMainMenu: () => void;
+  onArmory: () => void;
+  onHome: () => void;
 }
 
 export function RunEndModal({
+  lang,
   status,
   seed,
   currentWave,
@@ -24,11 +30,14 @@ export function RunEndModal({
   hp,
   maxHp,
   stats,
+  soulsEarned,
+  newlyUnlockedSlots,
   isNewRecord,
   onRetrySameSeed,
-  onNewRandomSeed,
-  onMainMenu,
+  onArmory,
+  onHome,
 }: RunEndModalProps) {
+  const s = getStrings(lang);
   const isVictory = status === 'VICTORY';
 
   return (
@@ -37,8 +46,8 @@ export function RunEndModal({
         <header className={styles.header}>
           <div>
             <div className={styles.badgeRow}>
-              <span className={styles.seedBadge}>SEED #{seed}</span>
-              {isNewRecord ? <span className={styles.recordBadge}>NEW RECORD</span> : null}
+              <span className={styles.seedBadge}>#{seed}</span>
+              {isNewRecord ? <span className={styles.recordBadge}>{s.newRecord}</span> : null}
             </div>
             <h2
               className={`${styles.title} ${
@@ -46,63 +55,59 @@ export function RunEndModal({
               }`}
             >
               {isVictory
-                ? 'SANCTUM HELD'
-                : `SANCTUM BREACHED — WAVE ${currentWave}/${maxWaves}`}
+                ? s.sanctumHeld
+                : `${s.sanctumBreached} — ${s.wave} ${currentWave}/${maxWaves}`}
             </h2>
           </div>
           <div className={styles.hpReadout}>
-            <span className={styles.hpLabel}>SANCTUM HP</span>
+            <span className={styles.hpLabel}>HP</span>
             <span className={styles.hpValue}>
               {hp}/{maxHp}
             </span>
           </div>
         </header>
 
+        <div className={styles.rewardBanner}>
+          <div className={styles.soulsEarned}>
+            <IconSoulCoin size={18} />
+            <span>+{soulsEarned} {s.souls}</span>
+          </div>
+          {newlyUnlockedSlots > 0 ? (
+            <span className={styles.slotUnlockedBadge}>{s.newSlotUnlocked}</span>
+          ) : null}
+        </div>
+
         <div className={styles.statsGrid}>
           <div className={styles.statCell}>
-            <span className={styles.statLabel}>RUNTIME</span>
+            <span className={styles.statLabel}>{s.runtime}</span>
             <span className={styles.statValue}>
               {formatDurationTicks(stats.runDurationTicks)}
             </span>
           </div>
           <div className={styles.statCell}>
-            <span className={styles.statLabel}>PEAK ECO</span>
+            <span className={styles.statLabel}>{s.peakEco}</span>
             <span className={`${styles.statValue} ${styles.gold}`}>
               +{stats.maxEcoReached}
             </span>
           </div>
           <div className={styles.statCell}>
-            <span className={styles.statLabel}>KILLS</span>
+            <span className={styles.statLabel}>{s.kills}</span>
             <span className={styles.statValue}>{stats.totalKills}</span>
           </div>
           <div className={styles.statCell}>
-            <span className={styles.statLabel}>VEXED KILLS</span>
+            <span className={styles.statLabel}>{s.vexKills}</span>
             <span className={`${styles.statValue} ${styles.violet}`}>
               {stats.vexedKills}
             </span>
           </div>
           <div className={styles.statCell}>
-            <span className={styles.statLabel}>CHEMISTRY PROCS</span>
+            <span className={styles.statLabel}>{s.chemProcs}</span>
             <span className={`${styles.statValue} ${styles.cyan}`}>
               {stats.chemistryProcs}
             </span>
           </div>
           <div className={styles.statCell}>
-            <span className={styles.statLabel}>HEX CONTRACTS</span>
-            <span className={styles.statValue}>
-              {stats.contractsCompleted} ({stats.contractsFullCleared} FULL)
-            </span>
-          </div>
-          <div className={styles.statCell}>
-            <span className={styles.statLabel}>EVOLUTIONS</span>
-            <span className={styles.statValue}>{stats.evolutionsUnlocked}</span>
-          </div>
-          <div className={styles.statCell}>
-            <span className={styles.statLabel}>POWERS USED</span>
-            <span className={styles.statValue}>{stats.powersUsed}</span>
-          </div>
-          <div className={styles.statCell}>
-            <span className={styles.statLabel}>TOTAL DAMAGE</span>
+            <span className={styles.statLabel}>{s.totalDmg}</span>
             <span className={styles.statValue}>
               {Math.round(stats.totalDamageDealt).toLocaleString()}
             </span>
@@ -115,13 +120,15 @@ export function RunEndModal({
             className={`${styles.btn} ${styles.btnPrimary}`}
             onClick={onRetrySameSeed}
           >
-            RETRY SAME SEED
+            {s.retry}
           </button>
-          <button type="button" className={styles.btn} onClick={onNewRandomSeed}>
-            NEW RANDOM SEED
+          <button type="button" className={styles.btn} onClick={onArmory}>
+            <IconArmory size={14} />
+            <span>{s.armory}</span>
           </button>
-          <button type="button" className={styles.btn} onClick={onMainMenu}>
-            MAIN MENU
+          <button type="button" className={styles.btn} onClick={onHome}>
+            <IconHome size={14} />
+            <span>{s.home}</span>
           </button>
         </div>
       </div>

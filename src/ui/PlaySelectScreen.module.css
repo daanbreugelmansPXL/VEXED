@@ -1,0 +1,329 @@
+.screen {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(7, 8, 12, 0.84);
+  backdrop-filter: blur(4px);
+  pointer-events: auto;
+}
+
+.scanlines {
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0.02) 0px,
+    rgba(255, 255, 255, 0.02) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+  pointer-events: none;
+}
+
+.panel {
+  position: relative;
+  z-index: 1;
+  width: min(920px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 22px 26px;
+  background: #0c0e15;
+  border: 1px solid rgba(200, 208, 224, 0.24);
+  clip-path: polygon(18px 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) 100%, 0 100%, 0 18px);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  border-bottom: 1px solid rgba(200, 208, 224, 0.14);
+  padding-bottom: 14px;
+}
+
+.backBtn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: #141824;
+  border: 1px solid rgba(200, 208, 224, 0.28);
+  color: #e6eaf2;
+  padding: 7px 14px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  cursor: pointer;
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+}
+
+.backBtn:hover {
+  border-color: #00f5d4;
+}
+
+.title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 0.24em;
+  color: #f4f7ff;
+}
+
+.recordChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-size: 11px;
+  font-weight: 700;
+  color: #c8d0e0;
+  border: 1px solid rgba(200, 208, 224, 0.2);
+  background: #121520;
+  padding: 6px 11px;
+}
+
+.dot {
+  color: #6b748e;
+}
+
+.modesGrid {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr 1fr;
+  gap: 14px;
+}
+
+.modeCard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px;
+  background: #10131d;
+  border: 1px solid rgba(200, 208, 224, 0.2);
+  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+}
+
+.modeActive {
+  border-color: rgba(230, 25, 56, 0.75);
+  background: linear-gradient(155deg, rgba(230, 25, 56, 0.14) 0%, #10131d 60%);
+}
+
+.modeLocked {
+  opacity: 0.52;
+  justify-content: center;
+}
+
+.modeHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #c8d0e0;
+}
+
+.modeBadge {
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #7d87a1;
+}
+
+.modeTitle {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 900;
+  letter-spacing: 0.16em;
+  color: #f4f7ff;
+}
+
+.modeSub {
+  margin: 0;
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-size: 11px;
+  color: #a855f7;
+  letter-spacing: 0.1em;
+}
+
+.comingSoon {
+  align-self: flex-start;
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: #c8d0e0;
+  border: 1px solid rgba(200, 208, 224, 0.25);
+  padding: 4px 8px;
+}
+
+.seedBox {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(200, 208, 224, 0.12);
+}
+
+.seedBtns {
+  display: flex;
+  gap: 6px;
+}
+
+.seedBtn {
+  flex: 1;
+  appearance: none;
+  background: #171b28;
+  border: 1px solid rgba(200, 208, 224, 0.22);
+  color: #c8d0e0;
+  padding: 6px 8px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  cursor: pointer;
+}
+
+.seedBtn:hover {
+  border-color: #00f5d4;
+}
+
+.seedBtnOn {
+  border-color: #00f5d4;
+  color: #00f5d4;
+  background: rgba(0, 245, 212, 0.1);
+}
+
+.seedField {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #08090e;
+  border: 1px solid rgba(200, 208, 224, 0.2);
+  padding: 4px 9px;
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-size: 10px;
+  color: #7d87a1;
+}
+
+.seedField input {
+  width: 100%;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: #e0a96d;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.footer {
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 16px;
+  border-top: 1px solid rgba(200, 208, 224, 0.14);
+  padding-top: 16px;
+}
+
+.deckStrip {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.deckMeta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.deckTitle {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: #7d87a1;
+}
+
+.editDeckBtn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: transparent;
+  border: 1px solid rgba(168, 85, 247, 0.45);
+  color: #d8b4fe;
+  padding: 3px 8px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  cursor: pointer;
+}
+
+.editDeckBtn:hover {
+  border-color: #a855f7;
+  background: rgba(168, 85, 247, 0.14);
+}
+
+.slotRow {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.deckSlot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 58px;
+  padding: 6px;
+  background: #10131d;
+  border: 1px solid var(--slot-accent, rgba(200, 208, 224, 0.22));
+  clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px);
+}
+
+.slotLocked {
+  opacity: 0.48;
+  border-style: dashed;
+  color: #7d87a1;
+}
+
+.slotHint,
+.slotName,
+.slotEmpty {
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-align: center;
+  color: #e6eaf2;
+}
+
+.launchBtn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 190px;
+  padding: 0 26px;
+  background: linear-gradient(135deg, #e61938 0%, #9d174d 100%);
+  border: 1px solid #ff6b81;
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 0.22em;
+  cursor: pointer;
+  clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+
+.launchBtn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 0 28px rgba(230, 25, 56, 0.45);
+}

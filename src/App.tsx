@@ -2,19 +2,32 @@ import { Application } from 'pixi.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import styles from './App.module.css';
 import {
+  applyMatchResultToProfile,
+  createDefaultProfile,
+  getDailySeed,
+  loadProfile,
+  saveProfile,
+  toggleTowerInDeck,
+  unlockAllInProfile,
+  unlockTowerInProfile,
+  updateProfileSettings,
+  type PlayerProfile,
+  type ProfileSettings,
+} from './profile/storage';
+import {
   BoardRenderer,
   PALETTE,
-  type HoveredTile,
   type PowerTargetMode,
 } from './render/BoardRenderer';
 import { isoToGrid } from './render/iso/projection';
 import { ComboAudio } from './render/juice/ComboAudio';
+import { MusicPlayer } from './render/juice/MusicPlayer';
 import type { SimEvent } from './sim/core/events';
 import { SimulationLoop } from './sim/core/loop';
 import type { HexContractId } from './sim/data/contracts';
 import { getMapById } from './sim/data/maps';
 import type { VexPowerId } from './sim/data/powers';
-import { TOWER_ORDER, type TowerTypeId } from './sim/data/towers';
+import type { TowerTypeId } from './sim/data/towers';
 import type { UpgradePath } from './sim/data/upgrades';
 import type {
   ActiveHexContract,
@@ -38,23 +51,21 @@ import {
   getEffectiveFireRate,
   getEffectiveTowerRange,
 } from './sim/systems/upgrades';
+import { ArmoryScreen } from './ui/ArmoryScreen';
 import { HexContractBar } from './ui/HexContractBar';
+import { HomeScreen } from './ui/HomeScreen';
 import { Hud } from './ui/Hud';
+import { PlaySelectScreen } from './ui/PlaySelectScreen';
 import { RunEndModal } from './ui/RunEndModal';
-import { StartOverlay } from './ui/StartOverlay';
-import {
-  generateRandomSeed,
-  getDailySeed,
-  loadBestRun,
-  saveBestRunAfterMatch,
-  type BestRunRecord,
-} from './ui/storage';
+import { SettingsScreen } from './ui/SettingsScreen';
 import { TowerDock } from './ui/TowerDock';
 import {
   TowerInspector,
   type InspectorChemistryLink,
 } from './ui/TowerInspector';
 import { VexPowerBar } from './ui/VexPowerBar';
+
+type AppScreen = 'HOME' | 'PLAY_SELECT' | 'ARMORY' | 'SETTINGS' | 'MATCH';
 
 interface HudSnapshot {
   seed: number;
@@ -120,27 +131,36 @@ function readSnapshot(sim: SimulationLoop): HudSnapshot {
 }
 
 export function App() {
+  const [profile, setProfile] = useState<PlayerProfile>(() => loadProfile());
+  const [screen, setScreen] = useState<AppScreen>('HOME');
+
   const hostRef = useRef<HTMLDivElement | null>(null);
   const simRef = useRef<SimulationLoop | null>(null);
   if (!simRef.current) {
-    const initial = new SimulationLoop(getDailySeed(), 1);
+    const initial = new SimulationLoop(getDailySeed(), 1, {
+      allowedTowers: profile.deck,
+      enableContracts: false,
+    });
     initial.setPaused(true);
     simRef.current = initial;
   }
   const rendererRef = useRef<BoardRenderer | null>(null);
+
   const audioRef = useRef<ComboAudio | null>(null);
   if (!audioRef.current) {
     audioRef.current = new ComboAudio();
   }
+  const musicRef = useRef<MusicPlayer | null>(null);
+  if (!musicRef.current) {
+    musicRef.current = new MusicPlayer();
+  }
 
   const [hud, setHud] = useState<HudSnapshot>(() => readSnapshot(simRef.current!));
-  const [showStartOverlay, setShowStartOverlay] = useState(true);
-  const [bestRun, setBestRun] = useState<BestRunRecord>(() => loadBestRun());
+  const [lastSoulsEarned, setLastSoulsEarned] = useState(0);
+  const [lastNewSlots, setLastNewSlots] = useState(0);
   const [isNewRecord, setIsNewRecord] = useState(false);
-  const [muted, setMuted] = useState(() => audioRef.current!.isMuted());
   const [leakFlashActive, setLeakFlashActive] = useState(false);
 
-  const [hoveredTile, setHoveredTile] = useState<HoveredTile | null>(null);
   const [selectedBuildType, setSelectedBuildType] = useState<TowerTypeId | null>(null);
   const [selectedTowerId, setSelectedTowerId] = useState<string | null>(null);
   const [selectedTower, setSelectedTower] = useState<TowerEntity | null>(null);
@@ -151,18 +171,41 @@ export function App() {
   const [selectedTowerRange, setSelectedTowerRange] = useState(2);
   const [activePowerMode, setActivePowerMode] = useState<PowerTargetMode>(null);
 
+  const profileRef = useRef<PlayerProfile>(profile);
+  profileRef.current = profile;
+  const screenRef = useRef<AppScreen>(screen);
+  screenRef.current = screen;
   const selectedBuildRef = useRef<TowerTypeId | null>(selectedBuildType);
   selectedBuildRef.current = selectedBuildType;
   const selectedTowerIdRef = useRef<string | null>(selectedTowerId);
   selectedTowerIdRef.current = selectedTowerId;
   const activePowerModeRef = useRef<PowerTargetMode>(activePowerMode);
   activePowerModeRef.current = activePowerMode;
-  const showStartOverlayRef = useRef<boolean>(showStartOverlay);
-  showStartOverlayRef.current = showStartOverlay;
 
   const hitStopRef = useRef(0);
   const leakTimerRef = useRef<number | null>(null);
   const runRecordedRef = useRef(false);
+
+  // Sync audio & renderer settings whenever profile changes
+  useEffect(() => {
+    saveProfile(profile);
+    audioRef.current?.setVolume(profile.settings.sfxVolume);
+    audioRef.current?.setMuted(profile.settings.muted);
+    musicRef.current?.setVolume(profile.settings.musicVolume);
+    musicRef.current?.setMuted(profile.settings.muted);
+    rendererRef.current?.setScreenShakeEnabled(profile.settings.screenShake);
+  }, [profile]);
+
+  // Crossfade music between MENU and BATTLE
+  useEffect(() => {
+    musicRef.current?.setMode(screen === 'MATCH' ? 'BATTLE' : 'MENU');
+  }, [screen]);
+
+  const unlockAudioAndMusic = useCallback(() => {
+    audioRef.current?.unlock();
+    musicRef.current?.unlock();
+    musicRef.current?.setMode(screenRef.current === 'MATCH' ? 'BATTLE' : 'MENU');
+  }, []);
 
   const processSimEvents = useCallback((events: readonly SimEvent[]) => {
     if (events.length === 0) return;
@@ -180,25 +223,29 @@ export function App() {
       ) {
         hitStopRef.current = Math.min(0.07, Math.max(hitStopRef.current, 0.055));
       } else if (ev.type === 'ENEMY_LEAKED') {
-        setLeakFlashActive(true);
-        if (leakTimerRef.current !== null) {
-          window.clearTimeout(leakTimerRef.current);
+        if (profileRef.current.settings.screenShake) {
+          setLeakFlashActive(true);
+          if (leakTimerRef.current !== null) {
+            window.clearTimeout(leakTimerRef.current);
+          }
+          leakTimerRef.current = window.setTimeout(() => {
+            setLeakFlashActive(false);
+            leakTimerRef.current = null;
+          }, 320);
         }
-        leakTimerRef.current = window.setTimeout(() => {
-          setLeakFlashActive(false);
-          leakTimerRef.current = null;
-        }, 320);
       } else if (ev.type === 'MATCH_ENDED' && !runRecordedRef.current) {
         runRecordedRef.current = true;
         const board = simRef.current?.getState().boards[0];
         if (board) {
-          const result = saveBestRunAfterMatch(
-            ev.status,
-            board.currentWave,
-            board.stats,
-          );
-          setBestRun(result.record);
-          setIsNewRecord(result.isNewRecord);
+          const outcome = applyMatchResultToProfile(profileRef.current, {
+            status: ev.status,
+            currentWave: board.currentWave,
+            stats: board.stats,
+          });
+          setProfile(outcome.profile);
+          setLastSoulsEarned(outcome.soulsEarned);
+          setLastNewSlots(outcome.newlyUnlockedSlots);
+          setIsNewRecord(outcome.isNewRecord);
         }
       }
     }
@@ -274,86 +321,109 @@ export function App() {
   }, [activePowerMode]);
 
   useEffect(() => {
-    const unlockOnce = () => {
-      audioRef.current?.unlock();
-    };
-    window.addEventListener('pointerdown', unlockOnce, { passive: true });
-    window.addEventListener('keydown', unlockOnce, { passive: true });
+    window.addEventListener('pointerdown', unlockAudioAndMusic, { passive: true });
+    window.addEventListener('keydown', unlockAudioAndMusic, { passive: true });
     return () => {
-      window.removeEventListener('pointerdown', unlockOnce);
-      window.removeEventListener('keydown', unlockOnce);
+      window.removeEventListener('pointerdown', unlockAudioAndMusic);
+      window.removeEventListener('keydown', unlockAudioAndMusic);
       if (leakTimerRef.current !== null) {
         window.clearTimeout(leakTimerRef.current);
       }
       audioRef.current?.destroy();
+      musicRef.current?.destroy();
     };
-  }, []);
+  }, [unlockAudioAndMusic]);
 
-  const handleToggleMute = useCallback(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    audio.unlock();
-    const nextMuted = audio.toggleMuted();
-    setMuted(nextMuted);
-  }, []);
-
-  const handleStartRun = useCallback(
-    (seed: number) => {
-      const sim = simRef.current;
-      if (!sim) return;
-      audioRef.current?.unlock();
-      hitStopRef.current = 0;
-      runRecordedRef.current = false;
-      setIsNewRecord(false);
-      setLeakFlashActive(false);
-
-      sim.enqueueCommand({ type: 'RESTART_MATCH', seed });
-      const restartEvents = sim.flushCommands();
-      const unpauseEvents = sim.setPaused(false);
-      processSimEvents([...restartEvents, ...unpauseEvents]);
-
-      setSelectedBuildType(null);
-      setSelectedTowerId(null);
-      setSelectedTower(null);
-      setSelectedTowerLinks([]);
-      setActivePowerMode(null);
-      setShowStartOverlay(false);
-      syncHudFromSim();
-    },
-    [processSimEvents, syncHudFromSim],
-  );
-
-  const handleRetrySameSeed = useCallback(() => {
-    const sim = simRef.current;
-    if (!sim) return;
-    handleStartRun(sim.getState().seed);
-  }, [handleStartRun]);
-
-  const handleNewRandomSeed = useCallback(() => {
-    handleStartRun(generateRandomSeed());
-  }, [handleStartRun]);
-
-  const handleMainMenu = useCallback(() => {
-    const sim = simRef.current;
-    if (!sim) return;
-    hitStopRef.current = 0;
-    runRecordedRef.current = false;
-    setIsNewRecord(false);
-    setLeakFlashActive(false);
-
-    sim.enqueueCommand({ type: 'RESTART_MATCH', seed: sim.getState().seed });
-    const restartEvents = sim.flushCommands();
-    const pauseEvents = sim.setPaused(true);
-    processSimEvents([...restartEvents, ...pauseEvents]);
-
+  const clearSelections = useCallback(() => {
     setSelectedBuildType(null);
     setSelectedTowerId(null);
     setSelectedTower(null);
     setSelectedTowerLinks([]);
     setActivePowerMode(null);
-    setShowStartOverlay(true);
-    syncHudFromSim();
-  }, [processSimEvents, syncHudFromSim]);
+  }, []);
+
+  const launchMatch = useCallback(
+    (seed: number) => {
+      const sim = simRef.current;
+      if (!sim) return;
+      unlockAudioAndMusic();
+      hitStopRef.current = 0;
+      runRecordedRef.current = false;
+      setLastSoulsEarned(0);
+      setLastNewSlots(0);
+      setIsNewRecord(false);
+      setLeakFlashActive(false);
+
+      sim.enqueueCommand({
+        type: 'RESTART_MATCH',
+        seed,
+        options: {
+          allowedTowers: profileRef.current.deck,
+          enableContracts: false,
+        },
+      });
+      const restartEvents = sim.flushCommands();
+      const unpauseEvents = sim.setPaused(false);
+      processSimEvents([...restartEvents, ...unpauseEvents]);
+
+      clearSelections();
+      setScreen('MATCH');
+      syncHudFromSim();
+    },
+    [clearSelections, processSimEvents, syncHudFromSim, unlockAudioAndMusic],
+  );
+
+  const returnToScreen = useCallback(
+    (nextScreen: AppScreen) => {
+      const sim = simRef.current;
+      if (sim && screenRef.current === 'MATCH') {
+        hitStopRef.current = 0;
+        setLeakFlashActive(false);
+        sim.enqueueCommand({
+          type: 'RESTART_MATCH',
+          seed: sim.getState().seed,
+          options: {
+            allowedTowers: profileRef.current.deck,
+            enableContracts: false,
+          },
+        });
+        const restartEvents = sim.flushCommands();
+        const pauseEvents = sim.setPaused(true);
+        processSimEvents([...restartEvents, ...pauseEvents]);
+        clearSelections();
+        syncHudFromSim();
+      }
+      setScreen(nextScreen);
+    },
+    [clearSelections, processSimEvents, syncHudFromSim],
+  );
+
+  const handleToggleMute = useCallback(() => {
+    unlockAudioAndMusic();
+    setProfile((prev) =>
+      updateProfileSettings(prev, { muted: !prev.settings.muted }),
+    );
+  }, [unlockAudioAndMusic]);
+
+  const handleUpdateSettings = useCallback((patch: Partial<ProfileSettings>) => {
+    setProfile((prev) => updateProfileSettings(prev, patch));
+  }, []);
+
+  const handleUnlockTower = useCallback((towerType: TowerTypeId) => {
+    setProfile((prev) => unlockTowerInProfile(prev, towerType).profile);
+  }, []);
+
+  const handleToggleDeck = useCallback((towerType: TowerTypeId) => {
+    setProfile((prev) => toggleTowerInDeck(prev, towerType));
+  }, []);
+
+  const handleUnlockAll = useCallback(() => {
+    setProfile((prev) => unlockAllInProfile(prev));
+  }, []);
+
+  const handleResetProfile = useCallback(() => {
+    setProfile(createDefaultProfile());
+  }, []);
 
   const handleSelectBuildType = useCallback((type: TowerTypeId | null) => {
     setSelectedBuildType(type);
@@ -537,7 +607,7 @@ export function App() {
         return;
       }
 
-      if (showStartOverlayRef.current) {
+      if (screenRef.current !== 'MATCH') {
         return;
       }
 
@@ -560,19 +630,15 @@ export function App() {
         event.preventDefault();
         handleTriggerPower('CATACLYSM');
       } else if (event.code === 'Escape') {
-        setActivePowerMode(null);
-        setSelectedBuildType(null);
-        setSelectedTowerId(null);
-        setSelectedTower(null);
-        setSelectedTowerLinks([]);
+        clearSelections();
       } else if (event.code === 'Delete' || event.code === 'Backspace') {
         if (selectedTowerIdRef.current) {
           event.preventDefault();
           handleSellTower(selectedTowerIdRef.current);
         }
-      } else if (event.code >= 'Digit1' && event.code <= 'Digit6') {
+      } else if (event.code >= 'Digit1' && event.code <= 'Digit4') {
         const idx = Number(event.code.slice(5)) - 1;
-        const type = TOWER_ORDER[idx];
+        const type = profileRef.current.deck[idx];
         if (type) {
           event.preventDefault();
           handleSelectBuildType(selectedBuildRef.current === type ? null : type);
@@ -584,6 +650,7 @@ export function App() {
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [
+    clearSelections,
     handleToggleMute,
     handleTogglePause,
     handleTriggerTithe,
@@ -636,6 +703,7 @@ export function App() {
       boardRenderer.setBuildPreview(selectedBuildRef.current);
       boardRenderer.setSelectedTower(selectedTowerIdRef.current);
       boardRenderer.setPowerTargetMode(activePowerModeRef.current);
+      boardRenderer.setScreenShakeEnabled(profileRef.current.settings.screenShake);
 
       const updateSize = (width: number, height: number) => {
         const w = Math.max(1, Math.floor(width));
@@ -663,7 +731,7 @@ export function App() {
       );
 
       const onPointerMove = (event: PointerEvent) => {
-        if (!boardRenderer) return;
+        if (!boardRenderer || screenRef.current !== 'MATCH') return;
         const rect = app.canvas.getBoundingClientRect();
         const sx = event.clientX - rect.left;
         const sy = event.clientY - rect.top;
@@ -679,28 +747,13 @@ export function App() {
         } else {
           app.canvas.style.cursor = 'default';
         }
-
-        setHoveredTile((prev) => {
-          if (
-            prev?.x === tile?.x &&
-            prev?.y === tile?.y &&
-            prev?.tileType === tile?.tileType
-          ) {
-            return prev;
-          }
-          return tile ? { ...tile } : null;
-        });
       };
 
       const onPointerDown = (event: PointerEvent) => {
-        if (!boardRenderer || showStartOverlayRef.current) return;
+        if (!boardRenderer || screenRef.current !== 'MATCH') return;
 
         if (event.button === 2) {
-          setActivePowerMode(null);
-          setSelectedBuildType(null);
-          setSelectedTowerId(null);
-          setSelectedTower(null);
-          setSelectedTowerLinks([]);
+          clearSelections();
           return;
         }
 
@@ -790,17 +843,12 @@ export function App() {
 
       const onContextMenu = (event: MouseEvent) => {
         event.preventDefault();
-        setActivePowerMode(null);
-        setSelectedBuildType(null);
-        setSelectedTowerId(null);
-        setSelectedTower(null);
-        setSelectedTowerLinks([]);
+        clearSelections();
       };
 
       const onPointerLeave = () => {
         boardRenderer?.clearHover();
         app.canvas.style.cursor = 'default';
-        setHoveredTile((prev) => (prev === null ? prev : null));
       };
 
       app.canvas.addEventListener('pointermove', onPointerMove);
@@ -852,9 +900,7 @@ export function App() {
         app.destroy(true, { children: true });
       }
     };
-  }, [processSimEvents, syncHudFromSim]);
-
-  const showRunControls = !showStartOverlay;
+  }, [clearSelections, processSimEvents, syncHudFromSim]);
 
   return (
     <main className={styles.viewport}>
@@ -865,44 +911,83 @@ export function App() {
         }`}
         aria-hidden="true"
       />
-      <Hud
-        seed={hud.seed}
-        tick={hud.tick}
-        status={hud.status}
-        currentWave={hud.currentWave}
-        maxWaves={hud.maxWaves}
-        waveTimerTicks={hud.waveTimerTicks}
-        ecoTimerTicks={hud.ecoTimerTicks}
-        titheCooldownTicks={hud.titheCooldownTicks}
-        cash={hud.cash}
-        eco={hud.eco}
-        vex={hud.vex}
-        maxVex={hud.maxVex}
-        hp={hud.hp}
-        maxHp={hud.maxHp}
-        canTithe={hud.canTithe}
-        canEarlyCall={hud.canEarlyCall}
-        earlyCallBonusCash={hud.earlyCallBonusCash}
-        paused={hud.paused}
-        speed={hud.speed}
-        muted={muted}
-        hoveredTile={hoveredTile}
-        onTriggerTithe={handleTriggerTithe}
-        onCallWaveEarly={handleCallWaveEarly}
-        onTogglePause={handleTogglePause}
-        onToggleSpeed={handleToggleSpeed}
-        onToggleMute={handleToggleMute}
-      />
-      {showRunControls ? (
+
+      {screen === 'HOME' ? (
+        <HomeScreen
+          souls={profile.souls}
+          lang={profile.settings.language}
+          onPlay={() => setScreen('PLAY_SELECT')}
+          onArmory={() => setScreen('ARMORY')}
+          onSettings={() => setScreen('SETTINGS')}
+        />
+      ) : null}
+
+      {screen === 'PLAY_SELECT' ? (
+        <PlaySelectScreen
+          profile={profile}
+          onBack={() => setScreen('HOME')}
+          onOpenArmory={() => setScreen('ARMORY')}
+          onLaunchCampaign={launchMatch}
+        />
+      ) : null}
+
+      {screen === 'ARMORY' ? (
+        <ArmoryScreen
+          profile={profile}
+          onBack={() => setScreen('HOME')}
+          onUnlockTower={handleUnlockTower}
+          onToggleDeck={handleToggleDeck}
+        />
+      ) : null}
+
+      {screen === 'SETTINGS' ? (
+        <SettingsScreen
+          settings={profile.settings}
+          onBack={() => setScreen('HOME')}
+          onUpdateSettings={handleUpdateSettings}
+          onUnlockAll={handleUnlockAll}
+          onResetProfile={handleResetProfile}
+        />
+      ) : null}
+
+      {screen === 'MATCH' ? (
         <>
-          <HexContractBar
-            offeredContracts={hud.offeredContracts}
-            activeContract={hud.activeContract}
-            onAccept={handleAcceptContract}
-            onDismiss={handleDismissContracts}
+          <Hud
+            lang={profile.settings.language}
+            status={hud.status}
+            currentWave={hud.currentWave}
+            maxWaves={hud.maxWaves}
+            waveTimerTicks={hud.waveTimerTicks}
+            ecoTimerTicks={hud.ecoTimerTicks}
+            cash={hud.cash}
+            eco={hud.eco}
+            vex={hud.vex}
+            maxVex={hud.maxVex}
+            hp={hud.hp}
+            canEarlyCall={hud.canEarlyCall}
+            earlyCallBonusCash={hud.earlyCallBonusCash}
+            paused={hud.paused}
+            speed={hud.speed}
+            muted={profile.settings.muted}
+            onCallWaveEarly={handleCallWaveEarly}
+            onTogglePause={handleTogglePause}
+            onToggleSpeed={handleToggleSpeed}
+            onToggleMute={handleToggleMute}
+            onHome={() => returnToScreen('HOME')}
           />
+
+          {hud.offeredContracts.length > 0 || hud.activeContract !== null ? (
+            <HexContractBar
+              offeredContracts={hud.offeredContracts}
+              activeContract={hud.activeContract}
+              onAccept={handleAcceptContract}
+              onDismiss={handleDismissContracts}
+            />
+          ) : null}
+
           <div className={styles.bottomDockGroup}>
             <TowerDock
+              deck={profile.deck}
               cash={hud.cash}
               selectedBuildType={selectedBuildType}
               onSelectBuildType={handleSelectBuildType}
@@ -914,11 +999,16 @@ export function App() {
               powerCooldowns={hud.powerCooldowns}
               hasEligibleOverVexTower={hud.hasEligibleOverVexTower}
               activePowerMode={activePowerMode}
+              canTithe={hud.canTithe}
+              titheCooldownTicks={hud.titheCooldownTicks}
               onTriggerPower={handleTriggerPower}
+              onTriggerTithe={handleTriggerTithe}
             />
           </div>
+
           {selectedTower ? (
             <TowerInspector
+              lang={profile.settings.language}
               tower={selectedTower}
               cash={hud.cash}
               effectiveFireRate={selectedTowerRate}
@@ -935,29 +1025,26 @@ export function App() {
               }}
             />
           ) : null}
+
+          {hud.status === 'VICTORY' || hud.status === 'DEFEAT' ? (
+            <RunEndModal
+              lang={profile.settings.language}
+              status={hud.status}
+              seed={hud.seed}
+              currentWave={hud.currentWave}
+              maxWaves={hud.maxWaves}
+              hp={hud.hp}
+              maxHp={hud.maxHp}
+              stats={hud.stats}
+              soulsEarned={lastSoulsEarned}
+              newlyUnlockedSlots={lastNewSlots}
+              isNewRecord={isNewRecord}
+              onRetrySameSeed={() => launchMatch(hud.seed)}
+              onArmory={() => returnToScreen('ARMORY')}
+              onHome={() => returnToScreen('HOME')}
+            />
+          ) : null}
         </>
-      ) : null}
-      {showStartOverlay ? (
-        <StartOverlay
-          initialSeed={hud.seed}
-          bestRun={bestRun}
-          onStartRun={handleStartRun}
-        />
-      ) : null}
-      {!showStartOverlay && (hud.status === 'VICTORY' || hud.status === 'DEFEAT') ? (
-        <RunEndModal
-          status={hud.status}
-          seed={hud.seed}
-          currentWave={hud.currentWave}
-          maxWaves={hud.maxWaves}
-          hp={hud.hp}
-          maxHp={hud.maxHp}
-          stats={hud.stats}
-          isNewRecord={isNewRecord}
-          onRetrySameSeed={handleRetrySameSeed}
-          onNewRandomSeed={handleNewRandomSeed}
-          onMainMenu={handleMainMenu}
-        />
       ) : null}
     </main>
   );
