@@ -1,0 +1,223 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 14px 20px;
+}
+
+.topBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.brandCluster {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: rgba(17, 20, 28, 0.88);
+  border: 1px solid #2a3042;
+  padding: 7px 14px;
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+}
+
+.accentStrip {
+  width: 4px;
+  height: 18px;
+  background: linear-gradient(180deg, #9d4edd 0%, #00f5d4 100%);
+}
+
+.title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.22em;
+  color: #f3f6fc;
+}
+
+.divider {
+  width: 1px;
+  height: 16px;
+  background: #2a3042;
+}
+
+.tickReadout {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tickLabel {
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: #7d87a1;
+}
+
+.tickValue {
+  font-size: 14px;
+  font-weight: 700;
+  color: #e6eaf2;
+  min-width: 48px;
+}
+
+.economyCluster {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.statPill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(17, 20, 28, 0.88);
+  border: 1px solid #2a3042;
+  padding: 6px 12px;
+  min-width: 88px;
+}
+
+.statLabel {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #7d87a1;
+}
+
+.statValue {
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.gold {
+  color: #e0a96d;
+}
+
+.vex {
+  color: #00f5d4;
+}
+
+.hp {
+  color: #ff3b30;
+}
+
+.controlsCluster {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(26, 30, 41, 0.92);
+  color: #e6eaf2;
+  border: 1px solid #2a3042;
+  padding: 7px 13px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+
+.btn:hover {
+  border-color: #00f5d4;
+  background: #212636;
+}
+
+.btn:focus-visible {
+  outline: 2px solid #00f5d4;
+  outline-offset: 2px;
+}
+
+.btnPaused {
+  border-color: #ff9500;
+  color: #ff9500;
+}
+
+.btnLive {
+  border-color: rgba(0, 245, 212, 0.55);
+}
+
+.btnBoost {
+  border-color: #9d4edd;
+  color: #d6a4ff;
+  background: rgba(157, 78, 221, 0.16);
+}
+
+.keyHint {
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-size: 10px;
+  color: #7d87a1;
+  border: 1px solid #2a3042;
+  padding: 1px 5px;
+}
+
+.bottomBar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+.debugBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  background: rgba(17, 20, 28, 0.88);
+  border: 1px solid #2a3042;
+  padding: 6px 12px;
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: #c7d0e6;
+}
+
+.statusDot {
+  width: 7px;
+  height: 7px;
+  background: #46506b;
+}
+
+.dotValid {
+  background: #00f5d4;
+  box-shadow: 0 0 8px rgba(0, 245, 212, 0.7);
+}
+
+.dotInvalid {
+  background: #ff3b30;
+  box-shadow: 0 0 8px rgba(255, 59, 48, 0.7);
+}
+
+.muted {
+  color: #6b748e;
+}
+
+@media (max-width: 820px) {
+  .overlay {
+    padding: 10px 12px;
+  }
+
+  .topBar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .statPill {
+    min-width: 72px;
+    padding: 5px 8px;
+  }
+}

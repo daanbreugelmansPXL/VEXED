@@ -1,0 +1,11 @@
+## Game Identity: VEXED
+- **Titel:** VEXED
+- **Tagline:** *Build. Curse. Break.*
+- **Core Mechanic Link ("Vexed"-status):** Vijanden die tegelijk door twee verschillende tower-types worden geraakt worden *Vexed* — ze nemen extra crit-damage en verspreiden hun vloek bij dood naar nabije vijanden. Daarnaast kunnen spelers een tower tijdelijk *Over-Vexen* (extreme vuursnelheid met korte oververhitting daarna).
+- **Visuele Stijl:** Stylized 2.5D Isometrisch (geïnspireerd op *Hades*). Scherpe silhouetten, hoog contrast, nul anime-esthetiek en geen krullerige middeleeuwse UI-randen.
+- **Kleurenpalet:**
+  - **Arena & Steen (Background):** Diep obsidiaan & verweerd leisteen (`#0D0F14` / `#1A1E29`) zodat vijanden en aanvallen altijd direct leesbaar zijn.
+  - **Vex & Synergie (Primary Accent):** Elektrisch violet & cyaan (`#9D4EDD` / `#00F5D4`) voor vloek-combo's, chemistry-lijnen tussen towers en Evo-upgrades.
+  - **Rush, Damage & Heat (Danger Accent):** Gloeiend sintel-oranje & bloedrood (`#FF3B30` / `#FF9500`) voor vijandelijke rushes, crit-hits en high-risk contracts.
+  - **Eco & Souls (Economy Accent):** Mat antiek goud (`#E0A96D`) voor cash, eco-inkomen en upgrades.
+- **UI & Audio "Juice":** Strakke geometrische HUD, opspringende crit-getallen, subtiele screen-shake bij zware kills en ritmische hit-sounds die in toonhoogte oplopen tijdens een combo.
