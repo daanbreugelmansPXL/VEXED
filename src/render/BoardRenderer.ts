@@ -1,5 +1,6 @@
-import { Container, Graphics } from 'pixi.js';
+import { Container, Graphics, Text } from 'pixi.js';
 import type { SimEvent } from '../sim/core/events';
+import { getChemistryDefinition } from '../sim/data/chemistry';
 import type { EnemyTypeId } from '../sim/data/enemies';
 import { getTileType } from '../sim/data/maps';
 import { TOWER_DEFINITIONS, type TowerTypeId } from '../sim/data/towers';
@@ -11,6 +12,15 @@ import type {
   TileType,
   TowerEntity,
 } from '../sim/state/types';
+import {
+  isChemistryLinkActive,
+  previewChemistryAt,
+} from '../sim/systems/chemistry';
+import {
+  OVERHEAT_DURATION_TICKS,
+  RIFT_SHACKLE_RADIUS,
+  isTowerEligibleForOverVex,
+} from '../sim/systems/powers';
 import { canPlaceTower } from '../sim/systems/towers';
 import {
   IDENTITY_CAMERA,
@@ -21,6 +31,7 @@ import {
   TILE_W,
   computeIsoCamera,
   gridToIso,
+  isoToGrid,
   isoToTile,
   type IsoCamera,
   type IsoPoint,
@@ -81,6 +92,8 @@ export interface HoveredTile {
   tileType: TileType;
 }
 
+export type PowerTargetMode = 'OVER_VEX' | 'RIFT_SHACKLE' | null;
+
 interface EnemyVisual {
   root: Container;
   shadow: Graphics;
@@ -116,6 +129,7 @@ type ActiveVfx =
       kind: 'CHAIN';
       origin: GridPoint;
       points: GridPoint[];
+      color: number;
       age: number;
       duration: number;
     }
@@ -139,6 +153,13 @@ type ActiveVfx =
       kind: 'PIERCE_TRAIL';
       origin: GridPoint;
       target: GridPoint;
+      color: number;
+      age: number;
+      duration: number;
+    }
+  | {
+      kind: 'CATACLYSM_PILLAR';
+      points: GridPoint[];
       age: number;
       duration: number;
     };
@@ -193,6 +214,39 @@ function drawIsoPrism(
       color: colors.border,
       alpha: colors.borderAlpha ?? 1,
     });
+}
+
+function drawDashedLine(
+  g: Graphics,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  dashLen: number,
+  gapLen: number,
+  offset: number,
+): void {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const total = Math.hypot(dx, dy);
+  if (total < 1) return;
+
+  const ux = dx / total;
+  const uy = dy / total;
+  const step = dashLen + gapLen;
+  let d = (offset % step) - step;
+
+  while (d < total) {
+    const start = Math.max(0, d);
+    const end = Math.min(total, d + dashLen);
+    if (end > start) {
+      g.moveTo(x1 + ux * start, y1 + uy * start).lineTo(
+        x1 + ux * end,
+        y1 + uy * end,
+      );
+    }
+    d += step;
+  }
 }
 
 function getBodyCenterYOffset(type: EnemyTypeId): number {
@@ -252,6 +306,7 @@ export class BoardRenderer {
   private readonly conduitPulseLayer = new Graphics();
   private readonly portalLayer = new Graphics();
   private readonly rangeOverlayLayer = new Graphics();
+  private readonly chemistryLayer = new Graphics();
   private readonly hoverTerrainLayer = new Graphics();
   private readonly entityLayer = new Container();
   private readonly vfxLayer = new Graphics();
@@ -261,12 +316,16 @@ export class BoardRenderer {
   private readonly towerVisuals = new Map<string, TowerVisual>();
   private readonly previewGhostContainer = new Container();
   private readonly previewGhostGraphic = new Graphics();
+  private readonly previewLabelText: Text;
   private readonly activeVfx: ActiveVfx[] = [];
+  private readonly procFlashTimers = new Map<string, number>();
 
   private camera: IsoCamera = IDENTITY_CAMERA;
   private hovered: HoveredTile | null = null;
+  private pointerGrid: { gx: number; gy: number } | null = null;
   private buildPreviewType: TowerTypeId | null = null;
   private selectedTowerId: string | null = null;
+  private powerTargetMode: PowerTargetMode = null;
   private viewportWidth = 1280;
   private viewportHeight = 720;
 
@@ -278,16 +337,31 @@ export class BoardRenderer {
     this.previewGhostContainer.addChild(this.previewGhostGraphic);
     this.entityLayer.addChild(this.previewGhostContainer);
 
+    this.previewLabelText = new Text({
+      text: '',
+      style: {
+        fontFamily: 'Consolas, JetBrains Mono, monospace',
+        fontSize: 12,
+        fontWeight: 'bold',
+        fill: 0x00f5d4,
+        stroke: { color: 0x0d0f14, width: 3 },
+      },
+    });
+    this.previewLabelText.anchor.set(0.5, 1);
+    this.previewLabelText.visible = false;
+
     this.boardContainer.addChild(
       this.underShadowLayer,
       this.terrainLayer,
       this.conduitPulseLayer,
       this.portalLayer,
       this.rangeOverlayLayer,
+      this.chemistryLayer,
       this.hoverTerrainLayer,
       this.entityLayer,
       this.vfxLayer,
       this.hoverElevatedLayer,
+      this.previewLabelText,
     );
 
     stage.addChild(this.boardContainer);
@@ -311,11 +385,16 @@ export class BoardRenderer {
     } else {
       this.previewGhostGraphic.clear();
       this.previewGhostContainer.visible = false;
+      this.previewLabelText.visible = false;
     }
   }
 
   setSelectedTower(towerId: string | null): void {
     this.selectedTowerId = towerId;
+  }
+
+  setPowerTargetMode(mode: PowerTargetMode): void {
+    this.powerTargetMode = mode;
   }
 
   ingestEvents(events: readonly SimEvent[]): void {
@@ -335,6 +414,7 @@ export class BoardRenderer {
             kind: 'CHAIN',
             origin: ev.origin,
             points: ev.points,
+            color: PALETTE.conduitViolet,
             age: 0,
             duration: 0.18,
           });
@@ -351,6 +431,7 @@ export class BoardRenderer {
             kind: 'PIERCE_TRAIL',
             origin: ev.origin,
             target: ev.points[0],
+            color: PALETTE.conduitCyan,
             age: 0,
             duration: 0.15,
           });
@@ -368,6 +449,79 @@ export class BoardRenderer {
           age: 0,
           duration: 0.24,
         });
+      } else if (ev.type === 'VEX_DETONATED') {
+        this.activeVfx.push({
+          kind: 'SPLASH',
+          x: ev.x,
+          y: ev.y,
+          radius: ev.radius,
+          color: PALETTE.conduitViolet,
+          age: 0,
+          duration: 0.3,
+        });
+      } else if (ev.type === 'CHEMISTRY_PROC') {
+        this.procFlashTimers.set(ev.linkId, 0.3);
+
+        if (ev.kind === 'IGNITE_OIL') {
+          this.activeVfx.push({
+            kind: 'SPLASH',
+            x: ev.origin.x,
+            y: ev.origin.y,
+            radius: ev.radius ?? 1.3,
+            color: PALETTE.bruteCrimson,
+            age: 0,
+            duration: 0.3,
+          });
+        } else if (ev.kind === 'PRISM_SHATTER') {
+          for (const pt of ev.points) {
+            this.activeVfx.push({
+              kind: 'PIERCE_TRAIL',
+              origin: ev.origin,
+              target: pt,
+              color: PALETTE.lanternMint,
+              age: 0,
+              duration: 0.22,
+            });
+          }
+        } else if (ev.kind === 'CURSED_HARVEST' && ev.points.length > 0) {
+          this.activeVfx.push({
+            kind: 'CHAIN',
+            origin: ev.origin,
+            points: ev.points,
+            color: PALETTE.bruteCrimson,
+            age: 0,
+            duration: 0.24,
+          });
+        }
+      } else if (ev.type === 'POWER_ACTIVATED') {
+        if (ev.power === 'RIFT_SHACKLE' && ev.x !== undefined && ev.y !== undefined) {
+          this.activeVfx.push({
+            kind: 'SPLASH',
+            x: ev.x,
+            y: ev.y,
+            radius: ev.radius ?? RIFT_SHACKLE_RADIUS,
+            color: PALETTE.conduitViolet,
+            age: 0,
+            duration: 0.45,
+          });
+        } else if (ev.power === 'OVER_VEX' && ev.x !== undefined && ev.y !== undefined) {
+          this.activeVfx.push({
+            kind: 'SPLASH',
+            x: ev.x,
+            y: ev.y,
+            radius: 0.9,
+            color: PALETTE.skitterOrange,
+            age: 0,
+            duration: 0.35,
+          });
+        } else if (ev.power === 'CATACLYSM' && ev.points && ev.points.length > 0) {
+          this.activeVfx.push({
+            kind: 'CATACLYSM_PILLAR',
+            points: ev.points,
+            age: 0,
+            duration: 0.4,
+          });
+        }
       }
     }
   }
@@ -388,6 +542,8 @@ export class BoardRenderer {
   }
 
   handlePointerMove(screenX: number, screenY: number): HoveredTile | null {
+    this.pointerGrid = isoToGrid(screenX, screenY, this.camera);
+
     const tile = isoToTile(
       screenX,
       screenY,
@@ -417,6 +573,7 @@ export class BoardRenderer {
   }
 
   clearHover(): void {
+    this.pointerGrid = null;
     if (!this.hovered) return;
     this.hovered = null;
     this.hoverTerrainLayer.clear();
@@ -432,7 +589,8 @@ export class BoardRenderer {
   ): void {
     this.drawDynamicConduits(elapsedVisualSec);
     this.drawDynamicPortals(elapsedVisualSec);
-    this.drawRangeAndPreview(board);
+    this.drawRangeAndPreview(board, elapsedVisualSec);
+    this.drawChemistryTethers(board, elapsedVisualSec, dtSec);
     this.syncTowers(board, elapsedVisualSec, currentTick);
     this.syncEnemies(board, alpha, elapsedVisualSec, currentTick);
     this.drawVfxAndProjectiles(board, alpha, dtSec);
@@ -442,6 +600,7 @@ export class BoardRenderer {
     this.enemyVisuals.clear();
     this.towerVisuals.clear();
     this.activeVfx.length = 0;
+    this.procFlashTimers.clear();
     this.boardContainer.destroy({ children: true });
   }
 
@@ -463,8 +622,156 @@ export class BoardRenderer {
       .stroke({ width: 1.8, color, alpha: strokeAlpha });
   }
 
-  private drawRangeAndPreview(board: BoardState): void {
+  private drawChemistryTethers(
+    board: BoardState,
+    elapsedSec: number,
+    dtSec: number,
+  ): void {
+    this.chemistryLayer.clear();
+
+    for (const [id, rem] of this.procFlashTimers.entries()) {
+      const next = rem - dtSec;
+      if (next <= 0) {
+        this.procFlashTimers.delete(id);
+      } else {
+        this.procFlashTimers.set(id, next);
+      }
+    }
+
+    // Active placed Chemistry tethers
+    for (const link of board.chemistryLinks) {
+      const a = board.towers.find((t) => t.id === link.towerAId);
+      const b = board.towers.find((t) => t.id === link.towerBId);
+      if (!a || !b) continue;
+
+      const pA = gridToIso(a.gx, a.gy, IDENTITY_CAMERA);
+      const pB = gridToIso(b.gx, b.gy, IDENTITY_CAMERA);
+      const active = isChemistryLinkActive(board, link);
+      const flash = this.procFlashTimers.get(link.id) ?? 0;
+      const def = getChemistryDefinition(link.kind);
+      const baseColor = Number.parseInt(def.accentHex.slice(1), 16);
+
+      if (!active) {
+        drawDashedLine(
+          this.chemistryLayer,
+          pA.x,
+          pA.y - 6,
+          pB.x,
+          pB.y - 6,
+          5,
+          5,
+          elapsedSec * 10,
+        );
+        this.chemistryLayer.stroke({ width: 1.2, color: 0x46506b, alpha: 0.45 });
+        continue;
+      }
+
+      const pulse = 0.5 + 0.5 * Math.sin(elapsedSec * 4.5);
+      const alpha = flash > 0 ? 0.95 : 0.45 + 0.25 * pulse;
+      const width = flash > 0 ? 3.5 : link.hasConduit ? 2.4 : 1.8;
+
+      this.chemistryLayer
+        .moveTo(pA.x, pA.y - 6)
+        .lineTo(pB.x, pB.y - 6)
+        .stroke({
+          width,
+          color: flash > 0 ? PALETTE.conduitCyan : baseColor,
+          alpha,
+        });
+
+      const mx = (pA.x + pB.x) * 0.5;
+      const my = (pA.y + pB.y) * 0.5 - 6;
+      this.chemistryLayer
+        .circle(mx, my, flash > 0 ? 4.5 : 2.6)
+        .fill({ color: link.hasConduit ? PALETTE.conduitCyan : baseColor, alpha });
+    }
+
+    // Pre-placement Chemistry preview lines + label
+    if (this.buildPreviewType && this.hovered) {
+      const valid = canPlaceTower(
+        board,
+        this.map,
+        this.buildPreviewType,
+        this.hovered.x,
+        this.hovered.y,
+      );
+      if (valid) {
+        const previews = previewChemistryAt(
+          board,
+          this.map,
+          this.buildPreviewType,
+          this.hovered.x,
+          this.hovered.y,
+        );
+        if (previews.length > 0) {
+          const origin = gridToIso(this.hovered.x, this.hovered.y, IDENTITY_CAMERA);
+          for (const prev of previews) {
+            const partnerIso = gridToIso(
+              prev.partnerGx,
+              prev.partnerGy,
+              IDENTITY_CAMERA,
+            );
+            drawDashedLine(
+              this.chemistryLayer,
+              origin.x,
+              origin.y - 8,
+              partnerIso.x,
+              partnerIso.y - 8,
+              6,
+              4,
+              elapsedSec * 28,
+            );
+            this.chemistryLayer.stroke({
+              width: 2.2,
+              color: PALETTE.conduitCyan,
+              alpha: 0.9,
+            });
+          }
+
+          const uniqueNames = Array.from(
+            new Set(
+              previews.map(
+                (p) => `+ ${p.name.toUpperCase()}${p.hasConduit ? ' ★' : ''}`,
+              ),
+            ),
+          );
+          this.previewLabelText.text = uniqueNames.join(' · ');
+          this.previewLabelText.position.set(origin.x, origin.y - 44);
+          this.previewLabelText.visible = true;
+          return;
+        }
+      }
+    }
+
+    this.previewLabelText.visible = false;
+  }
+
+  private drawRangeAndPreview(board: BoardState, elapsedSec: number): void {
     this.rangeOverlayLayer.clear();
+
+    // Power Target Preview
+    if (this.powerTargetMode === 'RIFT_SHACKLE' && this.pointerGrid) {
+      const pulse = 0.5 + 0.5 * Math.sin(elapsedSec * 6);
+      this.drawIsoRangeEllipse(
+        this.rangeOverlayLayer,
+        this.pointerGrid.gx,
+        this.pointerGrid.gy,
+        RIFT_SHACKLE_RADIUS,
+        PALETTE.conduitViolet,
+        0.14 + 0.06 * pulse,
+        0.85,
+      );
+    } else if (this.powerTargetMode === 'OVER_VEX') {
+      const pulse = 0.5 + 0.5 * Math.sin(elapsedSec * 7);
+      for (const tower of board.towers) {
+        if (!isTowerEligibleForOverVex(tower)) continue;
+        const center = gridToIso(tower.gx, tower.gy, IDENTITY_CAMERA);
+        this.rangeOverlayLayer
+          .poly(tileDiamondPoints(center.x, center.y, 0.96))
+          .fill({ color: PALETTE.skitterOrange, alpha: 0.14 + 0.1 * pulse })
+          .stroke({ width: 2.4, color: PALETTE.skitterOrange, alpha: 0.95 });
+      }
+    }
 
     // Selected placed tower range
     if (this.selectedTowerId) {
@@ -563,7 +870,6 @@ export class BoardRenderer {
     root.position.set(iso.x, iso.y);
     root.zIndex = (tower.gx + tower.gy) * 1000 + 5;
 
-    // Ground plinth under every tower
     const accent = getTowerAccentColor(tower.type);
     base
       .poly(tileDiamondPoints(0, 0, 0.72))
@@ -585,12 +891,10 @@ export class BoardRenderer {
 
     switch (type) {
       case 'CINDER_SPIRE': {
-        // Jagged obsidian brazier spire with glowing orange flame crown
         g.poly([-12, -2, -6, -24, 0, -28, 6, -24, 12, -2, 0, 5])
           .fill({ color: 0x1c2130 })
           .stroke({ width: 1.4, color: 0x3b445e });
         g.poly([-12, -2, -6, -24, 0, -28, 0, 5]).fill({ color: 0x131722 });
-        // Brazier cup + ember flame
         g.poly([0, -39, 8, -26, 0, -20, -8, -26])
           .fill({ color: PALETTE.skitterOrange })
           .stroke({ width: 1.4, color: PALETTE.skitterCore });
@@ -601,7 +905,6 @@ export class BoardRenderer {
       }
 
       case 'TAR_CENSER': {
-        // Heavy dark iron cauldron pedestal with slate tar vat
         g.poly([-14, -4, -10, -16, 10, -16, 14, -4, 0, 4])
           .fill({ color: 0x262c3a })
           .stroke({ width: 1.4, color: PALETTE.tarLight });
@@ -615,7 +918,6 @@ export class BoardRenderer {
       }
 
       case 'SHARD_RAIL': {
-        // Sleek twin-pronged rail obelisk with cyan plasma core
         g.poly([-11, 0, -8, -32, -2, -36, -3, -2]).fill({ color: 0x161c28 });
         g.poly([11, 0, 8, -32, 2, -36, 3, -2]).fill({ color: 0x242d40 });
         g.poly([-11, 0, -8, -32, -2, -36, -3, -2]).stroke({
@@ -628,14 +930,12 @@ export class BoardRenderer {
           color: PALETTE.conduitCyan,
           alpha: 0.7,
         });
-        // Plasma core rail
         g.rect(-1.8, -32, 3.6, 26).fill({ color: PALETTE.conduitCyan });
         g.circle(0, -26, 3.5).fill({ color: 0xe6fffb });
         break;
       }
 
       case 'LANTERN_WARD': {
-        // Slender sentinel pillar with luminous True Sight diamond
         g.poly([-7, 0, -4, -22, 4, -22, 7, 0, 0, 4])
           .fill({ color: 0x1b2330 })
           .stroke({ width: 1.3, color: PALETTE.lanternMint, alpha: 0.75 });
@@ -647,11 +947,9 @@ export class BoardRenderer {
       }
 
       case 'BONE_REAPER': {
-        // Crimson scythe-altar with twin crossed blades
         g.poly([-11, 0, -6, -16, 6, -16, 11, 0, 0, 5])
           .fill({ color: 0x22161c })
           .stroke({ width: 1.4, color: PALETTE.bruteCrimson });
-        // Twin crossed scythe arcs
         g.poly([-16, -24, -4, -18, 12, -6, 0, -13])
           .fill({ color: PALETTE.bruteCrimson })
           .stroke({ width: 1.2, color: 0xffa8a3 });
@@ -663,12 +961,10 @@ export class BoardRenderer {
       }
 
       case 'HEX_CONDUIT': {
-        // Faceted amethyst Tesla-pylon
         g.poly([-10, 0, -5, -28, 0, -32, 5, -28, 10, 0, 0, 5])
           .fill({ color: 0x211936 })
           .stroke({ width: 1.4, color: PALETTE.conduitViolet });
         g.poly([-10, 0, -5, -28, 0, -32, 0, 5]).fill({ color: 0x161124 });
-        // Floating amethyst crystal crown
         g.poly([0, -42, 7, -33, 0, -24, -7, -33])
           .fill({ color: PALETTE.conduitViolet })
           .stroke({ width: 1.4, color: PALETTE.stalkerEyes });
@@ -684,7 +980,6 @@ export class BoardRenderer {
     elapsedSec: number,
     currentTick: number,
   ): void {
-    // Subtle firing recoil kick
     const ticksSinceFire = currentTick - tower.lastFiredTick;
     if (ticksSinceFire >= 0 && ticksSinceFire <= 5) {
       const kick = Math.sin((ticksSinceFire / 5) * Math.PI) * 3.5;
@@ -696,30 +991,54 @@ export class BoardRenderer {
     visual.overlay.clear();
 
     if (tower.disabledTicks > 0) {
-      visual.turret.alpha = 0.45;
+      visual.turret.alpha = 0.42;
       const pulse = 0.55 + 0.45 * Math.sin(elapsedSec * 12);
       visual.overlay
         .poly(tileDiamondPoints(0, 0, 0.82))
         .stroke({ width: 2, color: PALETTE.bruteCrimson, alpha: pulse });
-      // Crisp crimson X lock over disabled tower
       visual.overlay
         .moveTo(-10, -28)
         .lineTo(10, -8)
         .moveTo(10, -28)
         .lineTo(-10, -8)
         .stroke({ width: 2.5, color: PALETTE.bruteCrimson, alpha: 0.95 });
-    } else {
-      visual.turret.alpha = 1.0;
+      return;
+    }
 
-      // Subtle True Sight aura ring under active Lantern Ward
-      if (tower.type === 'LANTERN_WARD') {
-        const pulse = 0.4 + 0.3 * Math.sin(elapsedSec * 2.8);
-        visual.overlay.ellipse(0, 0, 26, 13).stroke({
-          width: 1.2,
-          color: PALETTE.lanternMint,
-          alpha: pulse,
-        });
-      }
+    if (tower.overheatTicks > 0) {
+      visual.turret.alpha = 0.5;
+      const ratio = tower.overheatTicks / OVERHEAT_DURATION_TICKS;
+      visual.overlay
+        .poly(tileDiamondPoints(0, 0, 0.84))
+        .stroke({ width: 2, color: PALETTE.skitterOrange, alpha: 0.75 });
+      visual.overlay
+        .rect(-15, -45, 30, 4)
+        .fill({ color: PALETTE.barBg, alpha: 0.9 })
+        .stroke({ width: 1, color: PALETTE.tarSlate });
+      visual.overlay
+        .rect(-14, -44, 28 * ratio, 2)
+        .fill({ color: PALETTE.skitterOrange });
+      return;
+    }
+
+    visual.turret.alpha = 1.0;
+
+    if (tower.overVexTicks > 0) {
+      const pulse = 0.5 + 0.5 * Math.sin(elapsedSec * 16);
+      visual.overlay
+        .poly(tileDiamondPoints(0, 0, 0.9))
+        .fill({ color: PALETTE.conduitViolet, alpha: 0.14 + 0.12 * pulse })
+        .stroke({ width: 2.2, color: PALETTE.skitterOrange, alpha: 0.8 + 0.2 * pulse });
+      visual.overlay
+        .ellipse(0, -18, 16, 9)
+        .stroke({ width: 1.8, color: PALETTE.conduitViolet, alpha: 0.7 + 0.3 * pulse });
+    } else if (tower.type === 'LANTERN_WARD') {
+      const pulse = 0.4 + 0.3 * Math.sin(elapsedSec * 2.8);
+      visual.overlay.ellipse(0, 0, 26, 13).stroke({
+        width: 1.2,
+        color: PALETTE.lanternMint,
+        alpha: pulse,
+      });
     }
   }
 
@@ -730,7 +1049,6 @@ export class BoardRenderer {
   ): void {
     this.vfxLayer.clear();
 
-    // 1. Live projectiles
     for (const proj of board.projectiles) {
       const ix = proj.prevX + (proj.x - proj.prevX) * alpha;
       const iy = proj.prevY + (proj.y - proj.prevY) * alpha;
@@ -747,7 +1065,6 @@ export class BoardRenderer {
           .stroke({ width: 1.5, color: inner });
         this.vfxLayer.circle(iso.x, iso.y + yLift, 2.5).fill({ color: inner });
       } else {
-        // PIERCE_LINE cyan bolt with short tail
         const prevIso = gridToIso(proj.prevX, proj.prevY, IDENTITY_CAMERA);
         const dx = iso.x - prevIso.x;
         const dy = iso.y - prevIso.y;
@@ -765,7 +1082,6 @@ export class BoardRenderer {
       }
     }
 
-    // 2. Short-lived combat VFX
     for (let i = this.activeVfx.length - 1; i >= 0; i -= 1) {
       const fx = this.activeVfx[i]!;
       fx.age += dtSec;
@@ -798,7 +1114,7 @@ export class BoardRenderer {
           this.vfxLayer
             .moveTo(a.x, a.y - 22)
             .lineTo(b.x, b.y - 12)
-            .stroke({ width: 1.6, color: PALETTE.conduitCyan, alpha: 0.45 * fade });
+            .stroke({ width: 1.8, color: fx.color, alpha: 0.65 * fade });
           break;
         }
 
@@ -848,7 +1164,7 @@ export class BoardRenderer {
               .lineTo(p1.x, p1.y)
               .stroke({
                 width: 3.4 * fade + 0.8,
-                color: PALETTE.conduitViolet,
+                color: fx.color,
                 alpha: 0.95 * fade,
               });
             this.vfxLayer
@@ -856,6 +1172,28 @@ export class BoardRenderer {
               .lineTo(mx, my)
               .lineTo(p1.x, p1.y)
               .stroke({ width: 1.3, color: PALETTE.stalkerEyes, alpha: fade });
+          }
+          break;
+        }
+
+        case 'CATACLYSM_PILLAR': {
+          for (const pt of fx.points) {
+            const c = gridToIso(pt.x, pt.y, IDENTITY_CAMERA);
+            this.vfxLayer
+              .moveTo(c.x, c.y + PATH_RECESS)
+              .lineTo(c.x, c.y - 95)
+              .stroke({
+                width: 6 * fade + 1,
+                color: PALETTE.conduitViolet,
+                alpha: 0.85 * fade,
+              });
+            this.vfxLayer
+              .moveTo(c.x, c.y + PATH_RECESS)
+              .lineTo(c.x, c.y - 95)
+              .stroke({ width: 2, color: PALETTE.conduitCyan, alpha: fade });
+            this.vfxLayer
+              .ellipse(c.x, c.y + PATH_RECESS, 22 * (0.6 + 0.6 * t), 11 * (0.6 + 0.6 * t))
+              .stroke({ width: 2, color: PALETTE.conduitCyan, alpha: fade });
           }
           break;
         }
@@ -1295,6 +1633,38 @@ export class BoardRenderer {
   ): void {
     g.clear();
 
+    // VEXED electric-violet aura (#9D4EDD)
+    if (enemy.vexedRemainingSec > 0) {
+      const pulse = 0.5 + 0.5 * Math.sin(elapsedSec * 9.0);
+      const rx = enemy.isBoss ? 24 : 15;
+      const ry = enemy.isBoss ? 12 : 8;
+      g.ellipse(0, 0, rx, ry)
+        .fill({ color: PALETTE.conduitViolet, alpha: 0.16 + 0.12 * pulse })
+        .stroke({ width: 2, color: PALETTE.conduitViolet, alpha: 0.75 + 0.25 * pulse });
+      // Small floating violet diamond sigil
+      const ySig = getBodyCenterYOffset(enemy.type) - 10;
+      g.poly([0, ySig - 4, 4, ySig, 0, ySig + 4, -4, ySig]).fill({
+        color: PALETTE.stalkerEyes,
+        alpha: 0.9,
+      });
+    }
+
+    if (enemy.shackleRemainingSec > 0) {
+      g.ellipse(0, 0, 17, 9).stroke({
+        width: 1.5,
+        color: PALETTE.conduitCyan,
+        alpha: 0.85,
+      });
+    }
+
+    if (enemy.stunRemainingSec > 0) {
+      g.ellipse(0, -14, 15, 18).stroke({
+        width: 2.0,
+        color: PALETTE.conduitCyan,
+        alpha: 0.9,
+      });
+    }
+
     if (enemy.type === 'VEIL_STALKER') {
       g.circle(-3, -18, 1.7).fill({ color: PALETTE.stalkerEyes });
       g.circle(3, -18, 1.7).fill({ color: PALETTE.stalkerEyes });
@@ -1332,6 +1702,22 @@ export class BoardRenderer {
         alpha: 0.9,
       });
       g.circle(5, -14 - (1 - flicker) * 5, 1.8).fill({
+        color: PALETTE.skitterCore,
+        alpha: 0.85,
+      });
+    }
+
+    if (enemy.hellfireRemainingSec > 0) {
+      const flicker = 0.5 + 0.5 * Math.sin(elapsedSec * 20 + enemy.distanceTraveled * 4);
+      g.circle(-6, -16 - flicker * 6, 2.8).fill({
+        color: PALETTE.bruteCrimson,
+        alpha: 0.9,
+      });
+      g.circle(0, -22 - (1 - flicker) * 6, 2.6).fill({
+        color: PALETTE.skitterOrange,
+        alpha: 0.95,
+      });
+      g.circle(6, -15 - flicker * 5, 2.4).fill({
         color: PALETTE.skitterCore,
         alpha: 0.85,
       });

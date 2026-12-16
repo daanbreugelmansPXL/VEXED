@@ -10,6 +10,12 @@ import {
   triggerTithe,
 } from '../systems/economy';
 import { stepBoardPathing } from '../systems/pathing';
+import {
+  activateCataclysm,
+  activateOverVex,
+  activateRiftShackle,
+  stepBoardPowers,
+} from '../systems/powers';
 import { placeTower, sellTower, setTowerTargeting } from '../systems/towers';
 import {
   PREP_DURATION_TICKS,
@@ -45,6 +51,12 @@ function createInitialBoard(boardIndex: number): BoardState {
     enemies: [],
     towers: [],
     projectiles: [],
+    chemistryLinks: [],
+    powerCooldowns: {
+      OVER_VEX: 0,
+      RIFT_SHACKLE: 0,
+      CATACLYSM: 0,
+    },
     spawnQueue: [],
   };
 }
@@ -191,6 +203,22 @@ export class SimulationLoop {
           }
           break;
         }
+        case 'ACTIVATE_POWER': {
+          const board = this.state.boards[cmd.boardIndex ?? 0];
+          if (board) {
+            if (cmd.power === 'OVER_VEX') {
+              events.push(...activateOverVex(board, cmd.towerId, this.state.tick));
+            } else if (cmd.power === 'RIFT_SHACKLE') {
+              events.push(
+                ...activateRiftShackle(board, cmd.x, cmd.y, this.state.tick),
+              );
+            } else if (cmd.power === 'CATACLYSM') {
+              const map = getMapById(board.mapId);
+              events.push(...activateCataclysm(board, map, this.state.tick));
+            }
+          }
+          break;
+        }
         case 'DEBUG_SMITE_ENEMY': {
           const board = this.state.boards[cmd.boardIndex ?? 0];
           if (board && board.status === 'PLAYING') {
@@ -219,6 +247,7 @@ export class SimulationLoop {
       events.push(...stepBoardCombat(board, map, DT, this.state.tick));
       events.push(...stepBoardPathing(board, map, DT, this.state.tick));
       events.push(...stepBoardEconomy(board, this.state.tick));
+      stepBoardPowers(board);
       events.push(...checkVictoryCondition(board, this.state.tick));
     }
 

@@ -1,10 +1,20 @@
+import type { ChemistryKind } from '../sim/data/chemistry';
 import { TOWER_DEFINITIONS } from '../sim/data/towers';
 import type { TargetingMode, TowerEntity } from '../sim/state/types';
 import { getSellRefund } from '../sim/systems/towers';
 import styles from './TowerInspector.module.css';
 
+export interface InspectorChemistryLink {
+  kind: ChemistryKind;
+  name: string;
+  accentHex: string;
+  active: boolean;
+  hasConduit: boolean;
+}
+
 export interface TowerInspectorProps {
   tower: TowerEntity;
+  chemistryLinks: InspectorChemistryLink[];
   onSetTargeting: (towerId: string, targeting: TargetingMode) => void;
   onSell: (towerId: string) => void;
   onClose: () => void;
@@ -19,6 +29,7 @@ const TARGETING_MODES: readonly TargetingMode[] = [
 
 export function TowerInspector({
   tower,
+  chemistryLinks,
   onSetTargeting,
   onSell,
   onClose,
@@ -59,6 +70,18 @@ export function TowerInspector({
         </div>
       ) : null}
 
+      {tower.overVexTicks > 0 ? (
+        <div className={styles.overVexBadge}>
+          OVER-VEXED {(tower.overVexTicks / 60).toFixed(1)}s (+120% SPD · CRIT)
+        </div>
+      ) : null}
+
+      {tower.overheatTicks > 0 ? (
+        <div className={styles.overheatBadge}>
+          OVERHEATED {(tower.overheatTicks / 60).toFixed(1)}s
+        </div>
+      ) : null}
+
       <div className={styles.statsGrid}>
         <div className={styles.statCell}>
           <span className={styles.statLabel}>DMG</span>
@@ -86,6 +109,30 @@ export function TowerInspector({
           </span>
         </div>
       </div>
+
+      {chemistryLinks.length > 0 ? (
+        <div>
+          <div className={styles.sectionLabel}>CHEMISTRY</div>
+          <div className={styles.chemList}>
+            {chemistryLinks.map((link) => (
+              <div
+                key={link.kind}
+                className={`${styles.chemItem} ${
+                  !link.active ? styles.chemInactive : ''
+                }`}
+                style={{ borderColor: link.active ? link.accentHex : undefined }}
+              >
+                <span style={{ color: link.accentHex }}>
+                  {link.name.toUpperCase()} {link.active ? '✓' : '—'}
+                </span>
+                {link.hasConduit ? (
+                  <span className={styles.chemConduitTag}>+15% CONDUIT</span>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
 
       <div>
         <div className={styles.sectionLabel}>TARGETING</div>

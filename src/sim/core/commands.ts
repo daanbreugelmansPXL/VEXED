@@ -22,5 +22,23 @@ export type Command =
       towerId: string;
       targeting: TargetingMode;
     }
+  | {
+      type: 'ACTIVATE_POWER';
+      boardIndex?: number;
+      power: 'OVER_VEX';
+      towerId: string;
+    }
+  | {
+      type: 'ACTIVATE_POWER';
+      boardIndex?: number;
+      power: 'RIFT_SHACKLE';
+      x: number;
+      y: number;
+    }
+  | {
+      type: 'ACTIVATE_POWER';
+      boardIndex?: number;
+      power: 'CATACLYSM';
+    }
   | { type: 'DEBUG_SMITE_ENEMY'; boardIndex?: number; enemyId: string; damage?: number }
   | { type: 'RESTART_MATCH'; seed?: number };

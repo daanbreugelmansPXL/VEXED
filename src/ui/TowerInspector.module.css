@@ -73,6 +73,57 @@
   text-align: center;
 }
 
+.overVexBadge {
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-size: 10px;
+  font-weight: 700;
+  color: #ff9500;
+  border: 1px solid #9d4edd;
+  background: rgba(157, 78, 221, 0.18);
+  padding: 3px 8px;
+  text-align: center;
+}
+
+.overheatBadge {
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-size: 10px;
+  font-weight: 700;
+  color: #ff9500;
+  border: 1px solid #ff9500;
+  background: rgba(255, 149, 0, 0.14);
+  padding: 3px 8px;
+  text-align: center;
+}
+
+.chemList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.chemItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  background: #11141c;
+  border: 1px solid #2a3042;
+  padding: 4px 8px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.chemInactive {
+  opacity: 0.5;
+}
+
+.chemConduitTag {
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-size: 9px;
+  color: #00f5d4;
+}
+
 .closeBtn {
   appearance: none;
   background: transparent;

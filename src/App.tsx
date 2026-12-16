@@ -1,19 +1,40 @@
 import { Application } from 'pixi.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import styles from './App.module.css';
-import { BoardRenderer, PALETTE, type HoveredTile } from './render/BoardRenderer';
+import {
+  BoardRenderer,
+  PALETTE,
+  type HoveredTile,
+  type PowerTargetMode,
+} from './render/BoardRenderer';
+import { isoToGrid } from './render/iso/projection';
 import { SimulationLoop } from './sim/core/loop';
 import { getMapById } from './sim/data/maps';
+import type { VexPowerId } from './sim/data/powers';
 import { TOWER_ORDER, type TowerTypeId } from './sim/data/towers';
-import type { BoardStatus, SimSpeed, TargetingMode, TowerEntity } from './sim/state/types';
+import type {
+  BoardStatus,
+  SimSpeed,
+  TargetingMode,
+  TowerEntity,
+} from './sim/state/types';
+import { getTowerInspectorLinks } from './sim/systems/chemistry';
 import {
   canCallWaveEarly,
   canTriggerTithe,
   computeEarlyCallBonusCash,
 } from './sim/systems/economy';
+import {
+  canActivatePower,
+  isTowerEligibleForOverVex,
+} from './sim/systems/powers';
 import { Hud } from './ui/Hud';
 import { TowerDock } from './ui/TowerDock';
-import { TowerInspector } from './ui/TowerInspector';
+import {
+  TowerInspector,
+  type InspectorChemistryLink,
+} from './ui/TowerInspector';
+import { VexPowerBar } from './ui/VexPowerBar';
 
 interface HudSnapshot {
   tick: number;
@@ -32,6 +53,9 @@ interface HudSnapshot {
   canTithe: boolean;
   canEarlyCall: boolean;
   earlyCallBonusCash: number;
+  vexedCount: number;
+  hasEligibleOverVexTower: boolean;
+  powerCooldowns: Record<VexPowerId, number>;
   paused: boolean;
   speed: SimSpeed;
 }
@@ -56,6 +80,12 @@ function readSnapshot(sim: SimulationLoop): HudSnapshot {
     canTithe: canTriggerTithe(board),
     canEarlyCall: canCallWaveEarly(board),
     earlyCallBonusCash: computeEarlyCallBonusCash(board),
+    vexedCount: board.enemies.filter((e) => e.hp > 0 && e.vexedRemainingSec > 0)
+      .length,
+    hasEligibleOverVexTower: board.towers.some((t) =>
+      isTowerEligibleForOverVex(t),
+    ),
+    powerCooldowns: { ...board.powerCooldowns },
     paused: state.paused,
     speed: state.speed,
   };
@@ -74,11 +104,17 @@ export function App() {
   const [selectedBuildType, setSelectedBuildType] = useState<TowerTypeId | null>(null);
   const [selectedTowerId, setSelectedTowerId] = useState<string | null>(null);
   const [selectedTower, setSelectedTower] = useState<TowerEntity | null>(null);
+  const [selectedTowerLinks, setSelectedTowerLinks] = useState<
+    InspectorChemistryLink[]
+  >([]);
+  const [activePowerMode, setActivePowerMode] = useState<PowerTargetMode>(null);
 
   const selectedBuildRef = useRef<TowerTypeId | null>(selectedBuildType);
   selectedBuildRef.current = selectedBuildType;
   const selectedTowerIdRef = useRef<string | null>(selectedTowerId);
   selectedTowerIdRef.current = selectedTowerId;
+  const activePowerModeRef = useRef<PowerTargetMode>(activePowerMode);
+  activePowerModeRef.current = activePowerMode;
 
   const syncHudFromSim = useCallback(() => {
     const sim = simRef.current;
@@ -99,6 +135,11 @@ export function App() {
         prev.canTithe === next.canTithe &&
         prev.canEarlyCall === next.canEarlyCall &&
         prev.earlyCallBonusCash === next.earlyCallBonusCash &&
+        prev.vexedCount === next.vexedCount &&
+        prev.hasEligibleOverVexTower === next.hasEligibleOverVexTower &&
+        prev.powerCooldowns.OVER_VEX === next.powerCooldowns.OVER_VEX &&
+        prev.powerCooldowns.RIFT_SHACKLE === next.powerCooldowns.RIFT_SHACKLE &&
+        prev.powerCooldowns.CATACLYSM === next.powerCooldowns.CATACLYSM &&
         prev.paused === next.paused &&
         prev.speed === next.speed
       ) {
@@ -107,15 +148,18 @@ export function App() {
       return next;
     });
 
+    const board = sim.getState().boards[0]!;
     const activeId = selectedTowerIdRef.current;
     if (activeId) {
-      const found = sim.getState().boards[0]!.towers.find((t) => t.id === activeId);
+      const found = board.towers.find((t) => t.id === activeId);
       setSelectedTower(found ? { ...found } : null);
+      setSelectedTowerLinks(found ? getTowerInspectorLinks(board, found.id) : []);
       if (!found) {
         setSelectedTowerId(null);
       }
     } else {
       setSelectedTower((prev) => (prev === null ? prev : null));
+      setSelectedTowerLinks((prev) => (prev.length === 0 ? prev : []));
     }
   }, []);
 
@@ -127,13 +171,75 @@ export function App() {
     rendererRef.current?.setSelectedTower(selectedTowerId);
   }, [selectedTowerId]);
 
+  useEffect(() => {
+    rendererRef.current?.setPowerTargetMode(activePowerMode);
+  }, [activePowerMode]);
+
   const handleSelectBuildType = useCallback((type: TowerTypeId | null) => {
     setSelectedBuildType(type);
     if (type !== null) {
+      setActivePowerMode(null);
       setSelectedTowerId(null);
       setSelectedTower(null);
+      setSelectedTowerLinks([]);
     }
   }, []);
+
+  const handleTriggerPower = useCallback(
+    (power: VexPowerId) => {
+      const sim = simRef.current;
+      if (!sim) return;
+      const board = sim.getState().boards[0]!;
+
+      if (power === 'CATACLYSM') {
+        if (!canActivatePower(board, 'CATACLYSM')) return;
+        sim.enqueueCommand({ type: 'ACTIVATE_POWER', power: 'CATACLYSM' });
+        const events = sim.flushCommands();
+        rendererRef.current?.ingestEvents(events);
+        setActivePowerMode(null);
+        syncHudFromSim();
+        return;
+      }
+
+      if (power === 'OVER_VEX') {
+        if (activePowerModeRef.current === 'OVER_VEX') {
+          setActivePowerMode(null);
+          return;
+        }
+        // If a valid tower is already selected in Inspector, fire directly
+        const selId = selectedTowerIdRef.current;
+        if (selId && canActivatePower(board, 'OVER_VEX', selId)) {
+          sim.enqueueCommand({
+            type: 'ACTIVATE_POWER',
+            power: 'OVER_VEX',
+            towerId: selId,
+          });
+          const events = sim.flushCommands();
+          rendererRef.current?.ingestEvents(events);
+          setActivePowerMode(null);
+          syncHudFromSim();
+          return;
+        }
+        if (canActivatePower(board, 'OVER_VEX')) {
+          setSelectedBuildType(null);
+          setActivePowerMode('OVER_VEX');
+        }
+        return;
+      }
+
+      if (power === 'RIFT_SHACKLE') {
+        if (activePowerModeRef.current === 'RIFT_SHACKLE') {
+          setActivePowerMode(null);
+          return;
+        }
+        if (canActivatePower(board, 'RIFT_SHACKLE')) {
+          setSelectedBuildType(null);
+          setActivePowerMode('RIFT_SHACKLE');
+        }
+      }
+    },
+    [syncHudFromSim],
+  );
 
   const handleTogglePause = useCallback(() => {
     const sim = simRef.current;
@@ -190,6 +296,7 @@ export function App() {
       sim.flushCommands();
       setSelectedTowerId(null);
       setSelectedTower(null);
+      setSelectedTowerLinks([]);
       syncHudFromSim();
     },
     [syncHudFromSim],
@@ -203,6 +310,8 @@ export function App() {
     setSelectedBuildType(null);
     setSelectedTowerId(null);
     setSelectedTower(null);
+    setSelectedTowerLinks([]);
+    setActivePowerMode(null);
     syncHudFromSim();
   }, [syncHudFromSim]);
 
@@ -219,10 +328,21 @@ export function App() {
       } else if (event.code === 'KeyN') {
         event.preventDefault();
         handleCallWaveEarly();
+      } else if (event.code === 'KeyQ') {
+        event.preventDefault();
+        handleTriggerPower('OVER_VEX');
+      } else if (event.code === 'KeyW') {
+        event.preventDefault();
+        handleTriggerPower('RIFT_SHACKLE');
+      } else if (event.code === 'KeyE') {
+        event.preventDefault();
+        handleTriggerPower('CATACLYSM');
       } else if (event.code === 'Escape') {
+        setActivePowerMode(null);
         setSelectedBuildType(null);
         setSelectedTowerId(null);
         setSelectedTower(null);
+        setSelectedTowerLinks([]);
       } else if (event.code === 'Delete' || event.code === 'Backspace') {
         if (selectedTowerIdRef.current) {
           event.preventDefault();
@@ -245,6 +365,7 @@ export function App() {
     handleTogglePause,
     handleTriggerTithe,
     handleCallWaveEarly,
+    handleTriggerPower,
     handleSellTower,
     handleSelectBuildType,
   ]);
@@ -291,6 +412,7 @@ export function App() {
       boardRenderer.resize(initialWidth, initialHeight);
       boardRenderer.setBuildPreview(selectedBuildRef.current);
       boardRenderer.setSelectedTower(selectedTowerIdRef.current);
+      boardRenderer.setPowerTargetMode(activePowerModeRef.current);
 
       const updateSize = (width: number, height: number) => {
         const w = Math.max(1, Math.floor(width));
@@ -324,7 +446,7 @@ export function App() {
         const sy = event.clientY - rect.top;
         const tile = boardRenderer.handlePointerMove(sx, sy);
 
-        if (selectedBuildRef.current) {
+        if (selectedBuildRef.current || activePowerModeRef.current) {
           app.canvas.style.cursor = 'crosshair';
         } else if (tile) {
           const hasTower = sim
@@ -351,9 +473,11 @@ export function App() {
         if (!boardRenderer) return;
 
         if (event.button === 2) {
+          setActivePowerMode(null);
           setSelectedBuildType(null);
           setSelectedTowerId(null);
           setSelectedTower(null);
+          setSelectedTowerLinks([]);
           return;
         }
 
@@ -364,6 +488,45 @@ export function App() {
         const sy = event.clientY - rect.top;
         const tile = boardRenderer.handlePointerMove(sx, sy);
 
+        // Power target mode
+        const powerMode = activePowerModeRef.current;
+        if (powerMode === 'RIFT_SHACKLE') {
+          const gridPt = isoToGrid(sx, sy, boardRenderer.getCamera());
+          sim.enqueueCommand({
+            type: 'ACTIVATE_POWER',
+            power: 'RIFT_SHACKLE',
+            x: gridPt.gx,
+            y: gridPt.gy,
+          });
+          const events = sim.flushCommands();
+          boardRenderer.ingestEvents(events);
+          setActivePowerMode(null);
+          syncHudFromSim();
+          return;
+        }
+
+        if (powerMode === 'OVER_VEX') {
+          if (!tile) return;
+          const board = sim.getState().boards[0]!;
+          const targetTower = board.towers.find(
+            (t) => t.gx === tile.x && t.gy === tile.y,
+          );
+          if (targetTower && isTowerEligibleForOverVex(targetTower)) {
+            sim.enqueueCommand({
+              type: 'ACTIVATE_POWER',
+              power: 'OVER_VEX',
+              towerId: targetTower.id,
+            });
+            const events = sim.flushCommands();
+            boardRenderer.ingestEvents(events);
+            setActivePowerMode(null);
+            setSelectedTowerId(targetTower.id);
+            syncHudFromSim();
+          }
+          return;
+        }
+
+        // Build mode
         const buildType = selectedBuildRef.current;
         if (buildType) {
           if (!tile) return;
@@ -386,6 +549,7 @@ export function App() {
           return;
         }
 
+        // Inspect placed tower
         if (tile) {
           const board = sim.getState().boards[0]!;
           const tower = board.towers.find(
@@ -394,19 +558,23 @@ export function App() {
           if (tower) {
             setSelectedTowerId(tower.id);
             setSelectedTower({ ...tower });
+            setSelectedTowerLinks(getTowerInspectorLinks(board, tower.id));
             return;
           }
         }
 
         setSelectedTowerId(null);
         setSelectedTower(null);
+        setSelectedTowerLinks([]);
       };
 
       const onContextMenu = (event: MouseEvent) => {
         event.preventDefault();
+        setActivePowerMode(null);
         setSelectedBuildType(null);
         setSelectedTowerId(null);
         setSelectedTower(null);
+        setSelectedTowerLinks([]);
       };
 
       const onPointerLeave = () => {
@@ -490,19 +658,32 @@ export function App() {
         onToggleSpeed={handleToggleSpeed}
         onRestart={handleRestart}
       />
-      <TowerDock
-        cash={hud.cash}
-        selectedBuildType={selectedBuildType}
-        onSelectBuildType={handleSelectBuildType}
-      />
+      <div className={styles.bottomDockGroup}>
+        <TowerDock
+          cash={hud.cash}
+          selectedBuildType={selectedBuildType}
+          onSelectBuildType={handleSelectBuildType}
+        />
+        <VexPowerBar
+          status={hud.status}
+          vex={hud.vex}
+          vexedCount={hud.vexedCount}
+          powerCooldowns={hud.powerCooldowns}
+          hasEligibleOverVexTower={hud.hasEligibleOverVexTower}
+          activePowerMode={activePowerMode}
+          onTriggerPower={handleTriggerPower}
+        />
+      </div>
       {selectedTower ? (
         <TowerInspector
           tower={selectedTower}
+          chemistryLinks={selectedTowerLinks}
           onSetTargeting={handleSetTargeting}
           onSell={handleSellTower}
           onClose={() => {
             setSelectedTowerId(null);
             setSelectedTower(null);
+            setSelectedTowerLinks([]);
           }}
         />
       ) : null}

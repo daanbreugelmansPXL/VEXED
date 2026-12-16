@@ -1,4 +1,6 @@
+import type { ChemistryKind } from '../data/chemistry';
 import type { EnemyTypeId } from '../data/enemies';
+import type { VexPowerId } from '../data/powers';
 import type { TowerTypeId } from '../data/towers';
 
 export type TileType = 'PATH' | 'BUILD' | 'BLOCKED' | 'CONDUIT';
@@ -45,10 +47,13 @@ export interface TowerEntity {
   targeting: TargetingMode;
   cooldownTicks: number;
   disabledTicks: number;
+  overVexTicks: number;
+  overheatTicks: number;
   lastFiredTick: number;
   totalInvested: number;
   kills: number;
   totalDamageDealt: number;
+  vexTriggers: number;
   pathA: number;
   pathB: number;
   evolved: boolean;
@@ -69,6 +74,7 @@ export interface ProjectileEntity {
   vy: number;
   speed: number;
   damage: number;
+  forceVexCrit: boolean;
   targetEnemyId: string | null;
   targetX: number;
   targetY: number;
@@ -78,6 +84,15 @@ export interface ProjectileEntity {
   hitEnemyIds: string[];
   distanceTraveled: number;
   maxDistance: number;
+}
+
+export interface ChemistryLink {
+  id: string;
+  kind: ChemistryKind;
+  towerAId: string;
+  towerBId: string;
+  hasConduit: boolean;
+  lastVexProcTick: number;
 }
 
 export interface EnemyEntity {
@@ -102,10 +117,19 @@ export interface EnemyEntity {
   isBoss: boolean;
   cloaked: boolean;
   revealedByTrueSight: boolean;
+  permanentlyUncloaked: boolean;
   enraged: boolean;
+  marks: Partial<Record<TowerTypeId, number>>;
+  vexedRemainingSec: number;
+  vexCascadeDepth: number;
+  stunRemainingSec: number;
+  shackleRemainingSec: number;
   scorchRemainingSec: number;
   scorchDps: number;
   scorchSourceTowerId: string | null;
+  hellfireRemainingSec: number;
+  hellfireDps: number;
+  hellfireSourceTowerId: string | null;
   drenchedRemainingSec: number;
   drenchedSlowFactor: number;
   timeSinceDamaged: number;
@@ -132,6 +156,8 @@ export interface BoardState {
   enemies: EnemyEntity[];
   towers: TowerEntity[];
   projectiles: ProjectileEntity[];
+  chemistryLinks: ChemistryLink[];
+  powerCooldowns: Record<VexPowerId, number>;
   spawnQueue: ScheduledSpawn[];
 }
 

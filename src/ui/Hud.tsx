@@ -325,7 +325,7 @@ export function Hud({
             )}
           </div>
           <div className={styles.hintBadge}>
-            1–6 BUILD · DEL SELL · RMB CANCEL
+            1–6 BUILD · Q/W/E POWERS · RMB/ESC CANCEL
           </div>
         </div>
       </footer>

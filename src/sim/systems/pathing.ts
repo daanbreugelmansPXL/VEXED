@@ -55,12 +55,21 @@ export function samplePathAtDistance(
 }
 
 export function getEffectiveSpeed(enemy: EnemyEntity): number {
+  if (enemy.stunRemainingSec > 0) {
+    return 0;
+  }
+
   const enrageMult = enemy.enraged
     ? ENEMY_DEFINITIONS[enemy.type].enrageSpeedMultiplier
     : 1.0;
-  const slowMult =
-    enemy.drenchedRemainingSec > 0 ? Math.max(0.1, 1 - enemy.drenchedSlowFactor) : 1.0;
-  return enemy.baseSpeed * enrageMult * slowMult;
+
+  const slow = Math.max(
+    enemy.drenchedRemainingSec > 0 ? enemy.drenchedSlowFactor : 0,
+    enemy.hellfireRemainingSec > 0 ? 0.2 : 0,
+    enemy.shackleRemainingSec > 0 ? 0.45 : 0,
+  );
+
+  return enemy.baseSpeed * enrageMult * Math.max(0.1, 1 - slow);
 }
 
 const EXIT_EPSILON = 1e-9;
@@ -105,6 +114,11 @@ export function stepBoardPathing(
     }
 
     enemy.distanceTraveled += getEffectiveSpeed(enemy) * dt;
+
+    if (enemy.stunRemainingSec > 0) {
+      survivors.push(enemy);
+      continue;
+    }
 
     if (enemy.distanceTraveled + EXIT_EPSILON >= totalLen) {
       board.hp = Math.max(0, board.hp - enemy.leakDamage);

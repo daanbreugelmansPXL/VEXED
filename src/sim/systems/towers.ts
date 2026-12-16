@@ -7,6 +7,7 @@ import type {
   TargetingMode,
   TowerEntity,
 } from '../state/types';
+import { recomputeChemistryLinks } from './chemistry';
 
 export const SELL_REFUND_RATE = 0.75;
 
@@ -66,16 +67,20 @@ export function placeTower(
     targeting: 'FIRST',
     cooldownTicks: 0,
     disabledTicks: 0,
+    overVexTicks: 0,
+    overheatTicks: 0,
     lastFiredTick: -999,
     totalInvested: def.cost,
     kills: 0,
     totalDamageDealt: 0,
+    vexTriggers: 0,
     pathA: 0,
     pathB: 0,
     evolved: false,
   };
 
   board.towers.push(tower);
+  recomputeChemistryLinks(board);
 
   return [
     {
@@ -108,6 +113,7 @@ export function sellTower(
   const refund = getSellRefund(tower);
   board.cash += refund;
   board.towers.splice(idx, 1);
+  recomputeChemistryLinks(board);
 
   return [
     {

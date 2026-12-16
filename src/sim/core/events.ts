@@ -1,4 +1,6 @@
+import type { ChemistryKind } from '../data/chemistry';
 import type { EnemyTypeId } from '../data/enemies';
+import type { VexPowerId } from '../data/powers';
 import type { TowerAttackKind, TowerTypeId } from '../data/towers';
 import type { GridPoint, SimSpeed, TargetingMode } from '../state/types';
 
@@ -68,6 +70,13 @@ export type SimEvent =
       tick: number;
     }
   | {
+      type: 'TOWER_OVERHEATED';
+      boardIndex: number;
+      towerId: string;
+      durationTicks: number;
+      tick: number;
+    }
+  | {
       type: 'TOWER_FIRED';
       boardIndex: number;
       towerId: string;
@@ -88,6 +97,44 @@ export type SimEvent =
       tick: number;
     }
   | {
+      type: 'VEX_TRIGGERED';
+      boardIndex: number;
+      enemyId: string;
+      sourceTowerId: string;
+      tick: number;
+    }
+  | {
+      type: 'VEX_DETONATED';
+      boardIndex: number;
+      x: number;
+      y: number;
+      radius: number;
+      spreadTargetIds: string[];
+      hopDepth: number;
+      tick: number;
+    }
+  | {
+      type: 'CHEMISTRY_PROC';
+      boardIndex: number;
+      kind: ChemistryKind;
+      linkId: string;
+      origin: GridPoint;
+      points: GridPoint[];
+      radius?: number;
+      tick: number;
+    }
+  | {
+      type: 'POWER_ACTIVATED';
+      boardIndex: number;
+      power: VexPowerId;
+      towerId?: string;
+      x?: number;
+      y?: number;
+      radius?: number;
+      points?: GridPoint[];
+      tick: number;
+    }
+  | {
       type: 'ENEMY_SPAWNED';
       boardIndex: number;
       enemyId: string;
@@ -100,6 +147,7 @@ export type SimEvent =
       enemyId: string;
       shieldDamage: number;
       hpDamage: number;
+      isVexCrit: boolean;
       tick: number;
     }
   | {

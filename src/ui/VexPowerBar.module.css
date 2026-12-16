@@ -1,0 +1,122 @@
+.bar {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  padding-left: 10px;
+  border-left: 1px solid #2a3042;
+}
+
+.btn {
+  position: relative;
+  overflow: hidden;
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 3px;
+  min-width: 108px;
+  padding: 7px 10px;
+  background: rgba(17, 20, 28, 0.94);
+  border: 1px solid #2a3042;
+  color: #e6eaf2;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 100ms ease, border-color 120ms ease, background-color 120ms ease,
+    opacity 120ms ease;
+}
+
+.btn:hover:not(:disabled) {
+  background: #212636;
+  border-color: var(--p-accent, #9d4edd);
+  transform: translateY(-2px);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btnActive {
+  border-color: var(--p-accent, #9d4edd);
+  background: rgba(157, 78, 221, 0.18);
+  box-shadow: 0 0 16px rgba(157, 78, 221, 0.25);
+  transform: translateY(-3px);
+}
+
+.accentStrip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--p-accent, #9d4edd);
+}
+
+.cooldownMask {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: rgba(13, 15, 20, 0.7);
+  pointer-events: none;
+}
+
+.content {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.topRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 6px;
+}
+
+.hotkey {
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--p-accent, #9d4edd);
+  border: 1px solid #2a3042;
+  padding: 0 5px;
+  line-height: 15px;
+}
+
+.cost {
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 700;
+  color: #c77dff;
+}
+
+.name {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #f3f6fc;
+  white-space: nowrap;
+}
+
+.meta {
+  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 10px;
+  color: #8f9bb8;
+}
+
+.metaVexed {
+  color: #00f5d4;
+}
+
+@media (max-width: 1040px) {
+  .btn {
+    min-width: 88px;
+    padding: 6px 7px;
+  }
+}

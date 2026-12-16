@@ -1,13 +1,7 @@
 .dock {
-  position: fixed;
-  left: 50%;
-  bottom: 14px;
-  transform: translateX(-50%);
-  z-index: 12;
   display: flex;
   align-items: stretch;
-  gap: 8px;
-  pointer-events: auto;
+  gap: 6px;
 }
 
 .card {
@@ -18,8 +12,8 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 4px;
-  min-width: 122px;
-  padding: 8px 11px 7px;
+  min-width: 108px;
+  padding: 7px 10px 6px;
   background: rgba(17, 20, 28, 0.94);
   border: 1px solid #2a3042;
   color: #e6eaf2;
@@ -104,15 +98,14 @@
   color: #ff3b30;
 }
 
-@media (max-width: 960px) {
+@media (max-width: 1040px) {
   .dock {
-    gap: 5px;
-    bottom: 10px;
+    gap: 4px;
   }
 
   .card {
-    min-width: 94px;
-    padding: 6px 8px;
+    min-width: 86px;
+    padding: 6px 7px;
   }
 
   .name {
